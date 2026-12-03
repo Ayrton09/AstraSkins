@@ -2,7 +2,7 @@
 
 # Astra Skins
 
-**Weapon skins, knives, gloves, agents, stickers and charms for Counter-Strike 2 — with a built-in WASD menu, per-player customization, and database-backed persistence.**
+**Weapon skins, knives, gloves, agents, stickers and charms for Counter-Strike 2, with a built-in WASD menu, per-player customization, and database-backed persistence.**
 
 [![CS2](https://img.shields.io/badge/game-Counter--Strike%202-orange)](https://www.counter-strike.net/)
 [![CounterStrikeSharp](https://img.shields.io/badge/CounterStrikeSharp-%E2%89%A5%201.0.375-blue)](https://github.com/roflmuffin/CounterStrikeSharp)
@@ -17,20 +17,20 @@
 
 ## Features
 
-- 🎨 **1,400+ weapon skins, 20 knives with 696 finishes, 8 glove types, 63 agents, 108 music kits, 11,000+ stickers, 78 charms** — all data-driven from JSON, no datasets baked into the code.
-- 🕹️ **Built-in WASD menu** — navigate with `W`/`S`, select with `E`, go back with `Shift` or `A`. No external menu plugin required.
-- 🔧 **Per-player customization** — custom paint seed, wear/float, name tags, and StatTrak counters via `!seed`, `!wear`, `!nametag`, and `!stattrak`; name tags and StatTrak work on the default skin too.
-- 🔎 **Search** — `!ws <text>` finds any skin, knife, glove, agent, or music kit without scrolling through pages.
-- 🏷️ **Stickers and charms** — up to five stickers and a charm on every gun, with or without a skin, browsed by tournament and capsule or found with `!stickers <text>` and `!charms <text>`.
-- 🎵 **Music kits** — pick any of 108 kits from the menu, with an optional per-kit MVP counter shown on the scoreboard.
-- 💾 **Persistent selections** — SQLite or MySQL, keyed by SteamID64. Selections survive reconnects, map changes, and restarts.
-- 🌍 **7 languages** — per-player localization (English, Spanish, Chinese, Portuguese, German, French, Russian). Chinese players also get skin, knife, glove, agent, category, and music kit names in Chinese, and can search in either language.
+- 🎨 **1,400+ weapon skins, 20 knives with 696 finishes, 8 glove types, 63 agents, 108 music kits, 11,000+ stickers, 78 charms**: all data-driven from JSON, no datasets baked into the code.
+- 🕹️ **Built-in WASD menu**: navigate with `W`/`S`, select with `E`, go back with `Shift` or `A`. No external menu plugin required.
+- 🔧 **Per-player customization**: custom paint seed, wear/float, name tags, and StatTrak counters via `!seed`, `!wear`, `!nametag`, and `!stattrak`; name tags and StatTrak work on the default skin too.
+- 🔎 **Search**: `!ws <text>` finds any skin, knife, glove, agent, or music kit without scrolling through pages.
+- 🏷️ **Stickers and charms**: up to five stickers and a charm on every gun, with or without a skin, browsed by tournament and capsule or found with `!stickers <text>` and `!charms <text>`.
+- 🎵 **Music kits**: pick any of 108 kits from the menu, with an optional per-kit MVP counter shown on the scoreboard.
+- 💾 **Persistent selections**: SQLite or MySQL, keyed by SteamID64. Selections survive reconnects, map changes, and restarts.
+- 🌍 **7 languages**: per-player localization (English, Spanish, Chinese, Portuguese, German, French, Russian). Chinese players also get skin, knife, glove, agent, category, and music kit names in Chinese, and can search in either language.
 - 🎬 **Team intro** shows your agent, gloves, and weapon skins on the match intro and on the team select screen once you are on a team (the very first team select after connecting has no owner assigned by the engine, so it keeps the defaults).
-- 🗣️ **Agent radio voices** — agents keep their voice lines where the CS2 schema exposes the voice data.
+- 🗣️ **Agent radio voices**: agents keep their voice lines where the CS2 schema exposes the voice data.
 - 🤖 **Bot takeover aware** leaves a possessed bot's loadout alone by default, so bot cosmetics plugins keep working. Opt in to see your own skins on the bot instead.
-- 🛡️ **Permission gating** — restrict individual skins, knives, gloves, agents, stickers, charms, or a whole module (weapons, knives, gloves, agents, music kits, stickers, charms, customization) to admin flags.
-- 🧩 **Modules and commands** — every module has its own on/off switch, so a server can run only the parts it wants, and every chat command name is configurable, with any number of aliases.
-- ⚙️ **Admin tooling** — hot reload of definitions and a diagnostics command.
+- 🛡️ **Permission gating**: restrict individual skins, knives, gloves, agents, stickers, charms, or a whole module (weapons, knives, gloves, agents, music kits, stickers, charms, customization) to admin flags.
+- 🧩 **Modules and commands**: every module has its own on/off switch, so a server can run only the parts it wants, and every chat command name is configurable, with any number of aliases.
+- ⚙️ **Admin tooling**: hot reload of definitions and a diagnostics command.
 
 ## Requirements
 
@@ -69,6 +69,10 @@
 
 4. Configure the database in `configs/plugins/AstraSkins/AstraSkins.json` (see [Configuration](#configuration)). SQLite works out of the box; MySQL needs an existing database and user.
 5. Restart the server (or `css_plugins load AstraSkins`). The startup log reports how many skins, knives, gloves, and agents were loaded.
+
+### Updating
+
+The release zip includes a default `configs/plugins/AstraSkins/AstraSkins.json`. When updating, copy everything except that file, or your database settings and permissions are replaced with the defaults. The SQLite database is not in the zip, so copying over the old files keeps it, but deleting the plugin folder first does not (see [SQLite](#sqlite)). New config options get their default values, so an old config keeps working.
 
 ## Commands
 
@@ -109,7 +113,7 @@ On knives the float shown on inspect can differ from the set wear by up to about
 
 StatTrak works the same way: enable it on a weapon or knife and the counter goes up with every kill you get with that item, persisting across reconnects and map changes. With `EnableStatTrakByDefault` on, every weapon and knife with a selected skin starts counting at 0 without asking, and `!stattrak reset` turns it off for that item.
 
-> **Tip:** seeds only change finishes whose pattern placement varies — Case Hardened, Crimson Web, Marble Fade, Fade. Most other skins look identical on every seed.
+> **Tip:** seeds only change finishes whose pattern placement varies: Case Hardened, Crimson Web, Marble Fade, Fade. Most other skins look identical on every seed.
 
 ### Admin
 
@@ -184,7 +188,7 @@ Stickers use the game's stock placement, size and wear for each slot; there is n
 
 ## Configuration
 
-`configs/plugins/AstraSkins/AstraSkins.json` — the defaults are safe to publish and use placeholder credentials:
+`configs/plugins/AstraSkins/AstraSkins.json`. The defaults are safe to publish and use placeholder credentials:
 
 ```json
 {
@@ -290,7 +294,7 @@ Stickers use the game's stock placement, size and wear for each slot; there is n
 
 | Key | What it does |
 | --- | --- |
-| `DatabaseMode` | `"sqlite"` or `"mysql"` — required, validated at startup |
+| `DatabaseMode` | `"sqlite"` or `"mysql"`; required, validated at startup |
 | `Menu.ItemsPerPage` | Visible menu rows (3–5). Values up to 10 are accepted and capped at 5, so the footer always fits |
 | `Menu.TimeoutSeconds` | Menu auto-closes after this many idle seconds |
 | `Menu.CooldownMilliseconds` | Minimum delay between menu key presses |
@@ -316,7 +320,7 @@ Stickers use the game's stock placement, size and wear for each slot; there is n
 { "DatabaseMode": "sqlite", "Sqlite": { "Path": "data/astra_skins.sqlite" } }
 ```
 
-The plugin creates the schema on startup — nothing to install. Note the default path lives inside the plugin folder: **back up the `.sqlite` file before redeploying the plugin directory**, or point `Path` somewhere outside it.
+The plugin creates the schema on startup, so there is nothing to install. Note the default path lives inside the plugin folder: **back up the `.sqlite` file before redeploying the plugin directory**, or point `Path` somewhere outside it.
 
 ### MySQL
 
@@ -324,19 +328,19 @@ The plugin creates the schema on startup — nothing to install. Note the defaul
 { "DatabaseMode": "mysql", "MySql": { "Host": "…", "Port": 3306, "Database": "astra_skins", "Username": "astra_skins", "Password": "…", "SslMode": "required" } }
 ```
 
-The database and user must already exist; the plugin creates its table on startup. `SslMode` accepts `none`, `preferred`, `required` (default), `verifyca`, or `verifyfull` — keep `required` for remote databases so credentials travel encrypted; use `preferred` or `none` only if your MySQL server has TLS disabled.
+The database and user must already exist; the plugin creates its table on startup. `SslMode` accepts `none`, `preferred`, `required` (default), `verifyca`, or `verifyfull`. Keep `required` for remote databases so credentials travel encrypted; use `preferred` or `none` only if your MySQL server has TLS disabled.
 
 ## Localization
 
 Every player-facing message and menu label is localized per player through CounterStrikeSharp's language system. Players pick their language with `css_lang <language>` (e.g. `css_lang es`); missing translations fall back to the server language.
 
-Shipped: `en` English · `es` Spanish · `zh` Chinese (Simplified) · `pt` Portuguese · `de` German · `fr` French · `ru` Russian — flat key/value JSON files in `lang/`.
+Shipped: `en` English · `es` Spanish · `zh` Chinese (Simplified) · `pt` Portuguese · `de` German · `fr` French · `ru` Russian, as flat key/value JSON files in `lang/`.
 
-Wrong or missing translation? PRs welcome — edit the matching `lang/*.json`. To add a language, copy `en.json` to `<culture>.json` and translate the values.
+Wrong or missing translation? PRs welcome: edit the matching `lang/*.json`. To add a language, copy `en.json` to `<culture>.json` and translate the values.
 
 ## Cosmetic Data
 
-All cosmetic content lives in `data/*.json` and is validated at startup and on `!wsreload` — malformed JSON, duplicate IDs, unknown weapon entities, missing fields, and broken category references are skipped with clear log messages.
+All cosmetic content lives in `data/*.json` and is validated at startup and on `!wsreload`: malformed JSON, duplicate IDs, unknown weapon entities, missing fields, and broken category references are skipped with clear log messages.
 
 Currently packaged:
 
@@ -353,7 +357,7 @@ Currently packaged:
 | Stickers | 11,907 |
 | Charms | 78 |
 
-To regenerate the data after a CS2 update, run the included generator — it pulls the latest `items_game.txt` and translation data automatically:
+To regenerate the data after a CS2 update, run the included generator. It pulls the latest `items_game.txt` and translation data automatically:
 
 ```bash
 python tools/generate_definitions.py --output data
@@ -382,7 +386,7 @@ The generator rewrites the data files, so re-apply your permissions after regene
 
 Copy `gamedata/astra_skins.json` to `addons/counterstrikesharp/gamedata/`. It contains the single memory signature used to apply paint attributes visually.
 
-CS2 updates can break this signature. When that happens the plugin keeps running and logs a clear error instead of crashing — update the signature (or grab an updated release) to restore skin rendering.
+CS2 updates can break this signature. When that happens the plugin keeps running and logs a clear error instead of crashing. Update the signature (or grab an updated release) to restore skin rendering.
 
 ## Building from Source
 
@@ -401,9 +405,9 @@ The release zip does not ship the Linux SQLite library from the NuGet package, w
 | Skins never apply, no errors | Set `FollowCS2ServerGuidelines: false` in `configs/core.json` and restart |
 | "gamedata signature is missing" in logs | Copy `gamedata/astra_skins.json` to `addons/counterstrikesharp/gamedata/` |
 | `Could not load file or assembly 'Microsoft.Data.Sqlite'` or `'MySqlConnector'` | Only `AstraSkins.dll` was uploaded; copy the whole `plugins/AstraSkins` folder from the release zip |
-| Skins stopped working after a CS2 update | The gamedata signature broke — see [Gamedata](#gamedata) |
+| Skins stopped working after a CS2 update | The gamedata signature broke, see [Gamedata](#gamedata) |
 | `!wsreload` / `!wsdebug` say no permission | Add your SteamID to `configs/admins.json` with the `@css/config` flag |
-| `!seed` looks like it does nothing | The held skin's pattern doesn't vary by seed — try Case Hardened or Crimson Web |
+| `!seed` looks like it does nothing | The held skin's pattern doesn't vary by seed. Try Case Hardened or Crimson Web |
 | `GLIBC_2.3x not found` when loading in sqlite mode | Releases before 1.1.2 shipped a SQLite library that needs glibc 2.34; update, the current one loads on any host that can run CS2 |
 | A menu entry or a command is missing | Its module is switched off or flag-gated in the config (`Weapons`, `Knives`, `Gloves`, `Agents`, `MusicKits`, `Stickers`, `Keychains`), or the command was renamed in `Commands`; `!wsdebug` lists the module states |
 
