@@ -14,6 +14,7 @@ set -euo pipefail
 SQLITE_ZIP="2026/sqlite-amalgamation-3530400.zip"   # SQLite 3.53.4
 SQLITE_SHA3="628a44cfe82c66aed1ccbbe85a562d2e33ebe64b3288981ed76285612227934e"
 ZIG_VERSION="0.15.2"
+ZIG_SHA256="02aa270f183da276e5b5920b1dac44a63f1a49e55050ebde3aecc9eb82f93239"
 GLIBC_TARGET="2.31"
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -37,9 +38,17 @@ PY
 SRC="$(ls -d sqlite-amalgamation-*/ | head -1)"
 
 # zig cc cross-compiles against a chosen glibc version without a sysroot.
+# The tarball is checked against the hash published in ziglang.org's
+# download index before anything in it runs.
 ZIG_DIR="zig-x86_64-linux-$ZIG_VERSION"
 if [ ! -x "$ZIG_DIR/zig" ]; then
   curl -sSL -o zig.tar.xz "https://ziglang.org/download/$ZIG_VERSION/$ZIG_DIR.tar.xz"
+  python3 - "$ZIG_SHA256" <<'PY'
+import hashlib, sys
+digest = hashlib.sha256(open("zig.tar.xz", "rb").read()).hexdigest()
+if digest != sys.argv[1]:
+    raise SystemExit("zig.tar.xz hash mismatch: " + digest)
+PY
   tar xJf zig.tar.xz
 fi
 

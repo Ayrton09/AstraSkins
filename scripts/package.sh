@@ -26,7 +26,7 @@ for rid in win-x64 linux-x64; do
 done
 
 # The Linux library from NuGet needs glibc 2.34; ship the one built by
-# scripts/build_sqlite_linux.sh against glibc 2.28 instead.
+# scripts/build_sqlite_linux.sh against glibc 2.31 instead.
 NATIVE_SQLITE="native/linux-x64/libe_sqlite3.so"
 if [ ! -f "$NATIVE_SQLITE" ]; then
   echo "missing $NATIVE_SQLITE: run scripts/build_sqlite_linux.sh first" >&2
