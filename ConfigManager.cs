@@ -142,7 +142,34 @@ public sealed class ConfigManager
             throw new InvalidOperationException("Definitions.Weapons, Definitions.Knives, Definitions.Gloves, and Definitions.Agents are required.");
         }
 
+        WarnIgnoredPermissions(config);
         _logger.LogInformation("Astra Skins config validated with DatabaseMode={DatabaseMode}", config.DatabaseMode);
+    }
+
+    // CounterStrikeSharp only checks flags that start with "@": anything else
+    // ("css/vip", "#vip") is skipped, so every player with admin data passes.
+    // A warning, not an error, so a server that has one keeps loading.
+    private void WarnIgnoredPermissions(PluginConfig config)
+    {
+        var permissions = new (string Name, string? Value)[]
+        {
+            ("Weapons.Permission", config.Weapons.Permission), ("Knives.Permission", config.Knives.Permission),
+            ("Gloves.Permission", config.Gloves.Permission), ("Agents.Permission", config.Agents.Permission),
+            ("MusicKits.Permission", config.MusicKits.Permission), ("Stickers.Permission", config.Stickers.Permission),
+            ("Keychains.Permission", config.Keychains.Permission), ("Customization.Permission", config.Customization.Permission),
+            ("AdminReloadPermission", config.AdminReloadPermission), ("AdminDebugPermission", config.AdminDebugPermission),
+            ("AdminResetPermission", config.AdminResetPermission)
+        };
+
+        foreach (var (name, value) in permissions)
+        {
+            if (!string.IsNullOrWhiteSpace(value) && !value.StartsWith('@'))
+            {
+                _logger.LogWarning(
+                    "{Name} is \"{Value}\": CounterStrikeSharp only checks flags that start with \"@\", so any player with admin data passes it.",
+                    name, value);
+            }
+        }
     }
 
     // Command names end up as CounterStrikeSharp console commands, so they are

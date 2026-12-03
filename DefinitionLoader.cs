@@ -55,7 +55,35 @@ public sealed class DefinitionLoader
             : new List<KeychainDefinition>();
 
         var validation = new DefinitionValidation(_logger);
-        return validation.ValidateAndBuild(weapons, knives, gloves, agents, categories, musicKits, stickers, keychains);
+        var catalog = validation.ValidateAndBuild(weapons, knives, gloves, agents, categories, musicKits, stickers, keychains);
+        WarnIgnoredPermissions(catalog);
+        return catalog;
+    }
+
+    // CounterStrikeSharp only checks flags that start with "@": anything else
+    // ("css/vip", "#vip") is skipped, so every player with admin data passes.
+    private void WarnIgnoredPermissions(DefinitionCatalog catalog)
+    {
+        var permissions = catalog.WeaponSkinsById.Values.Select(s => s.Permission)
+            .Concat(catalog.KnifeSkinsById.Values.Select(s => s.Permission))
+            .Concat(catalog.GloveSkinsById.Values.Select(s => s.Permission))
+            .Concat(catalog.Knives.Select(k => k.Permission))
+            .Concat(catalog.Gloves.Select(g => g.Permission))
+            .Concat(catalog.Agents.Select(a => a.Permission))
+            .Concat(catalog.MusicKits.Select(k => k.Permission))
+            .Concat(catalog.Stickers.Select(s => s.Permission))
+            .Concat(catalog.Keychains.Select(k => k.Permission));
+        var ignored = permissions
+            .Where(p => !string.IsNullOrWhiteSpace(p) && !p!.StartsWith('@'))
+            .Select(p => $"\"{p}\"")
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        if (ignored.Count > 0)
+        {
+            _logger.LogWarning(
+                "Definition permissions that do not start with \"@\" are not checked by CounterStrikeSharp, so any player with admin data passes them: {Permissions}",
+                string.Join(", ", ignored.Take(10)));
+        }
     }
 
     private T LoadRequired<T>(string path, string label)

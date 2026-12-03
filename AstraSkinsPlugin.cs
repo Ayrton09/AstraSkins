@@ -6,6 +6,7 @@ using CounterStrikeSharp.API.Core.Translations;
 using CounterStrikeSharp.API.Modules.Entities;
 using CounterStrikeSharp.API.Modules.Admin;
 using CounterStrikeSharp.API.Modules.Commands;
+using CounterStrikeSharp.API.Modules.Cvars;
 using CounterStrikeSharp.API.Modules.Memory;
 using CounterStrikeSharp.API.Modules.Memory.DynamicFunctions;
 using CounterStrikeSharp.API.Modules.Timers;
@@ -946,9 +947,25 @@ public sealed class AstraSkinsPlugin : BasePlugin, IPluginConfig<PluginConfig>
 
     private string SanitizeNameTag(string text)
     {
-        var cleaned = new string(text.Where(c => !char.IsControl(c)).ToArray()).Trim();
+        // Control characters and invisible format characters (zero-width
+        // spaces, joiners, direction marks) go: they hide in a tag and let a
+        // blocked word through ("bad", zero-width space, "word").
+        var cleaned = new string(text.Where(c => !char.IsControl(c) && CharUnicodeInfo.GetUnicodeCategory(c) is not
+            (UnicodeCategory.Format or UnicodeCategory.LineSeparator or UnicodeCategory.ParagraphSeparator)).ToArray()).Trim();
         var maxLength = _config!.Customization.MaxNameTagLength;
-        return cleaned.Length > maxLength ? cleaned[..maxLength].Trim() : cleaned;
+        if (cleaned.Length <= maxLength)
+        {
+            return cleaned;
+        }
+
+        // Cut at a whole character so an emoji is not split in half.
+        var cut = maxLength;
+        if (char.IsHighSurrogate(cleaned[cut - 1]))
+        {
+            cut--;
+        }
+
+        return cleaned[..cut].Trim();
     }
 
     private HookResult OnPlayerSpawnPre(EventPlayerSpawn @event, GameEventInfo info)
@@ -1119,7 +1136,9 @@ public sealed class AstraSkinsPlugin : BasePlugin, IPluginConfig<PluginConfig>
         }
 
         var attacker = @event.Attacker;
-        if (_ready && IsLiveHuman(attacker) && (player is null || attacker!.Slot != player.Slot))
+        // Suicides and team kills do not count, as in the game; with
+        // mp_teammates_are_enemies (deathmatch) every other player is an enemy.
+        if (_ready && IsLiveHuman(attacker) && (player is null || (attacker!.Slot != player.Slot && !IsTeamKill(attacker, player))))
         {
             var weapon = attacker!.PlayerPawn.Value?.WeaponServices?.ActiveWeapon.Value;
             if (weapon is not null && weapon.IsValid)
@@ -1533,6 +1552,20 @@ public sealed class AstraSkinsPlugin : BasePlugin, IPluginConfig<PluginConfig>
 
         _maintenanceCooldownsBySlot[player.Slot] = now;
         return true;
+    }
+
+    private static bool IsTeamKill(CCSPlayerController attacker, CCSPlayerController victim)
+    {
+        if (!victim.IsValid || attacker.Team != victim.Team)
+        {
+            return false;
+        }
+
+        // ConVar<T> only exists from CounterStrikeSharp 1.0.381; the minimum
+        // supported version is 1.0.375, so the older lookup stays.
+#pragma warning disable CS0618
+        return ConVar.Find("mp_teammates_are_enemies")?.GetPrimitiveValue<bool>() != true;
+#pragma warning restore CS0618
     }
 
     private static bool IsLiveHuman(CCSPlayerController? player)

@@ -512,7 +512,7 @@ public sealed class MenuManager
                 if (current is null) return;
                 if (knife is null)
                 {
-                    OpenKnives(current);
+                    ChangeView(current, state, MenuView.KnifeTypes, push: true);
                     return;
                 }
 
@@ -665,7 +665,7 @@ public sealed class MenuManager
             options.Add(new MenuOption(_localizer.ForPlayer(menuPlayer, "menu.knives"), () =>
             {
                 var player = Utilities.GetPlayerFromSlot(state.Slot);
-                if (player is not null) OpenKnives(player);
+                if (player is not null) ChangeView(player, state, MenuView.KnifeTypes, push: true);
             }));
         }
 
