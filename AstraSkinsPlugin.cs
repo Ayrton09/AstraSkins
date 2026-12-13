@@ -123,6 +123,17 @@ public sealed class AstraSkinsPlugin : BasePlugin, IPluginConfig<PluginConfig>
 
     public override void Unload(bool hotReload)
     {
+        // Open menus hold the player frozen (VelocityModifier 0) and the menu
+        // on screen; hand both back before the manager goes away.
+        try
+        {
+            _menuManager?.CloseAll();
+        }
+        catch (Exception ex)
+        {
+            Logger.LogDebug(ex, "Astra Skins failed to close menus on unload.");
+        }
+
         UnhookGiveNamedItem();
         _skinManager?.Dispose();
         _storage?.Dispose();
@@ -301,7 +312,7 @@ public sealed class AstraSkinsPlugin : BasePlugin, IPluginConfig<PluginConfig>
 
         if (!_skinManager.SetStatTrak(player!, target, next))
         {
-            command.ReplyToCommand($"{FormatPrefix()} {Localizer.ForPlayer(player, "astra.custom_no_skin")}");
+            ReplyCustomizationFailed(player!, command);
             return;
         }
 
@@ -788,7 +799,7 @@ public sealed class AstraSkinsPlugin : BasePlugin, IPluginConfig<PluginConfig>
 
         if (!_skinManager!.SetSeed(player!, target, seed))
         {
-            command.ReplyToCommand($"{FormatPrefix()} {Localizer.ForPlayer(player, "astra.custom_no_skin")}");
+            ReplyCustomizationFailed(player!, command);
             return;
         }
 
@@ -840,7 +851,7 @@ public sealed class AstraSkinsPlugin : BasePlugin, IPluginConfig<PluginConfig>
 
         if (!_skinManager!.SetWear(player!, target, wear))
         {
-            command.ReplyToCommand($"{FormatPrefix()} {Localizer.ForPlayer(player, "astra.custom_no_skin")}");
+            ReplyCustomizationFailed(player!, command);
             return;
         }
 
@@ -898,13 +909,20 @@ public sealed class AstraSkinsPlugin : BasePlugin, IPluginConfig<PluginConfig>
 
         if (!_skinManager.SetNameTag(player!, target, nameTag))
         {
-            command.ReplyToCommand($"{FormatPrefix()} {Localizer.ForPlayer(player, "astra.custom_no_skin")}");
+            ReplyCustomizationFailed(player!, command);
             return;
         }
 
         command.ReplyToCommand($"{FormatPrefix()} {(nameTag is null
             ? Localizer.ForPlayer(player, "astra.nametag_reset")
             : Localizer.ForPlayer(player, "astra.nametag_set", nameTag))}");
+    }
+
+    // A reset is refused while the player's saved profile is still loading.
+    private void ReplyCustomizationFailed(CCSPlayerController player, CommandInfo command)
+    {
+        var key = _skinManager!.IsProfileLoaded(player) ? "astra.custom_no_skin" : "astra.random_loading";
+        command.ReplyToCommand($"{FormatPrefix()} {Localizer.ForPlayer(player, key)}");
     }
 
     private bool RequireCustomization(CCSPlayerController player, CommandInfo command)

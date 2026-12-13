@@ -51,6 +51,10 @@ public sealed class SkinManager : IDisposable
     // !randomskins on: scope and the round last rolled, per player. Memory
     // only, dropped on disconnect but kept across a map change.
     private readonly Dictionary<ulong, (IReadOnlySet<string>? Categories, bool Everything, int Round)> _roundRandom = new();
+    // The knife finish a memory-only roll put on each player. Changing knife
+    // type carries a finish over; this one must stay memory-only too, even
+    // after !randomskins on is switched to other categories.
+    private readonly Dictionary<ulong, string> _rolledKnifeSkins = new();
     private int _round;
     private readonly object _storageQueueLock = new();
     private Task _storageQueue = Task.CompletedTask;
@@ -181,6 +185,7 @@ public sealed class SkinManager : IDisposable
         _profiles.Clear();
         _profileEpochs.Clear();
         _appliedMusicKits.Clear();
+        _rolledKnifeSkins.Clear();
         _profileRetryAfterUtc.Clear();
 
         Task pendingStorageWork;
@@ -246,6 +251,7 @@ public sealed class SkinManager : IDisposable
         _regiveAfterLoad.Remove(steamId64);
         _activeSteamIds.Remove(steamId64);
         _appliedMusicKits.Remove(steamId64);
+        _rolledKnifeSkins.Remove(steamId64);
         _profileRetryAfterUtc.Remove(steamId64);
         if (!keepRoundRandom)
         {
@@ -421,6 +427,7 @@ public sealed class SkinManager : IDisposable
         var steamId = GetSteamId64(player);
         var profile = GetProfile(player);
         profile.KnifeSkinId = cosmeticId;
+        _rolledKnifeSkins.Remove(steamId);
         QueueStorageWrite($"knife skin {cosmeticId} for {steamId}", () => _storage.SaveKnifeSkin(steamId, cosmeticId));
         if (knife is not null)
         {
@@ -444,6 +451,7 @@ public sealed class SkinManager : IDisposable
         var steamId = GetSteamId64(player);
         var profile = GetProfile(player);
         var carried = FindSameFinishOnKnife(player, profile, knife);
+        var carriesRoll = _rolledKnifeSkins.TryGetValue(steamId, out var rolledId) && rolledId == profile.KnifeSkinId;
         profile.KnifeId = knife.Id;
         var selectedKnifeId = knife.Id;
         QueueStorageWrite($"knife type {selectedKnifeId} for {steamId}", () => _storage.SaveKnifeType(steamId, selectedKnifeId));
@@ -451,9 +459,13 @@ public sealed class SkinManager : IDisposable
         {
             profile.KnifeSkinId = carried.Id;
             var carriedId = carried.Id;
-            // Under !randomskins on the current finish is a memory-only roll;
-            // carry it in memory but do not save it as the player's own.
-            if (!_roundRandom.ContainsKey(steamId))
+            // A finish from a memory-only roll (!randomskins on) is carried in
+            // memory but not saved as the player's own.
+            if (carriesRoll)
+            {
+                _rolledKnifeSkins[steamId] = carriedId;
+            }
+            else
             {
                 QueueStorageWrite($"knife skin {carriedId} for {steamId}", () => _storage.SaveKnifeSkin(steamId, carriedId));
             }
@@ -758,10 +770,17 @@ public sealed class SkinManager : IDisposable
         return true;
     }
 
+    // False while the profile is still loading, like the other Default rows:
+    // the stored kit is not known yet and the merge would bring it back.
     public bool ClearMusicKit(CCSPlayerController player)
     {
         var steamId = GetSteamId64(player);
         var profile = GetProfile(player);
+        if (!_loadedProfiles.Contains(steamId))
+        {
+            return false;
+        }
+
         if (!string.IsNullOrWhiteSpace(profile.MusicKitId))
         {
             profile.MusicKitId = null;
@@ -1152,6 +1171,15 @@ public sealed class SkinManager : IDisposable
             var knifeSkin = Pick(RandomPool(knife.Skins.Where(s => CanUse(player, s)), s => s.DisplayName, s => s.Rarity));
             profile.KnifeId = knife.Id;
             profile.KnifeSkinId = knifeSkin?.Id;
+            if (!persist && knifeSkin is not null)
+            {
+                _rolledKnifeSkins[steamId] = knifeSkin.Id;
+            }
+            else
+            {
+                _rolledKnifeSkins.Remove(steamId);
+            }
+
             rows.Add(("knife_type", KnifeTarget, knife.Id));
             if (knifeSkin is not null)
             {
@@ -1315,6 +1343,7 @@ public sealed class SkinManager : IDisposable
 
         _profiles.Remove(steamId);
         _loadedProfiles.Remove(steamId);
+        _rolledKnifeSkins.Remove(steamId);
         _applyAfterLoadRequests.Remove(steamId);
         _regiveAfterLoad.Add(steamId);
         ApplyToPlayerWhenProfileReady(player);
@@ -1360,7 +1389,11 @@ public sealed class SkinManager : IDisposable
             ApplyAgent(player, agentPawn!, profile, logFailures: false);
         }
 
-        ReapplyTarget(player, profile, KnifeTarget, logFailures: false, clearWhenBare: true);
+        if (!HoldsSavedKnife(player, profile))
+        {
+            ReapplyTarget(player, profile, KnifeTarget, logFailures: false, clearWhenBare: true);
+        }
+
         foreach (var weapon in Catalog.Weapons)
         {
             ReapplyTarget(player, profile, weapon.EntityName, logFailures: false, clearWhenBare: true);
@@ -1374,6 +1407,46 @@ public sealed class SkinManager : IDisposable
         {
             ClearGloveCosmetic(player, pawn!);
         }
+    }
+
+    // The knife in hand can already be exactly the saved one: the roll left
+    // the knife alone, or its finish was carried over to a new knife type and
+    // saved. Handing over an identical knife leaves it stock in first person
+    // until the next round, and its wear cannot step like a gun's (it already
+    // tells the knife types apart), so it is kept as it is.
+    private bool HoldsSavedKnife(CCSPlayerController player, PlayerSkinProfile profile)
+    {
+        var skin = ResolveUsableKnifeSkin(player, profile);
+        if (skin?.ItemDefinitionIndex is not { } defIndex ||
+            !TryGetPawn(player, out var pawn, logFailures: false) ||
+            pawn!.WeaponServices is null)
+        {
+            return false;
+        }
+
+        try
+        {
+            foreach (var handle in pawn.WeaponServices.MyWeapons)
+            {
+                var weapon = handle.Value;
+                if (weapon is not { IsValid: true } || !IsKnife(ResolveWeaponEntityName(weapon)))
+                {
+                    continue;
+                }
+
+                var customization = GetCustomization(player, KnifeTarget);
+                return weapon.AttributeManager.Item.ItemDefinitionIndex == defIndex &&
+                       weapon.FallbackPaintKit == skin.PaintKit &&
+                       weapon.FallbackSeed == (customization?.Seed ?? skin.Seed) &&
+                       weapon.FallbackWear == AdjustWearForKnifeType(skin, customization?.Wear ?? skin.Wear);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Astra Skins could not read the knife in hand of {SteamId}.", player.SteamID);
+        }
+
+        return false;
     }
 
     public bool ResetCategory(CCSPlayerController player, string category)
@@ -2285,6 +2358,11 @@ public sealed class SkinManager : IDisposable
         }
     }
 
+    public bool IsProfileLoaded(CCSPlayerController player)
+    {
+        return TryGetSteamId64(player, out var steamId) && _loadedProfiles.Contains(steamId);
+    }
+
     public bool SetSeed(CCSPlayerController player, string target, int? seed)
     {
         return SetCustomization(player, target, "seed",
@@ -2315,6 +2393,14 @@ public sealed class SkinManager : IDisposable
 
         var steamId = GetSteamId64(player);
         var profile = GetProfile(player);
+
+        // A reset while the profile is still loading would be undone by the
+        // merge (it fills empty fields from storage), so it waits for the load.
+        if (storedValue is null && !_loadedProfiles.Contains(steamId))
+        {
+            return false;
+        }
+
         if (!profile.Customizations.TryGetValue(target, out var customization))
         {
             customization = new WeaponCustomization();

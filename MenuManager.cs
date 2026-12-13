@@ -719,8 +719,7 @@ public sealed class MenuManager
                 () =>
                 {
                     var current = Utilities.GetPlayerFromSlot(state.Slot);
-                    if (current is null) return;
-                    _skinManager.ClearMusicKit(current);
+                    if (current is null || !_skinManager.ClearMusicKit(current)) return;
                     current.PrintToChat($"{AstraSkinsPlugin.FormatPrefix()} {_localizer.ForPlayer(current, "menu.equipped", _localizer.ForPlayer(current, "menu.music.default"))}");
                     InvalidateOptions(state);
                 },
