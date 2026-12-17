@@ -60,7 +60,13 @@ internal sealed class PanoramaMenu : IDisposable
         });
         try
         {
-            menu.SetForceType().SetCloseOnSelect(false).SetExitButton(true).SetStartItem(cursor + offset);
+            // The Workshop update renamed the list's text panels. Showcase
+            // keeps the same label bindings across both addon versions.
+            menu.SetLayout(MenuLayout.Showcase)
+                .SetForceType()
+                .SetCloseOnSelect(false)
+                .SetExitButton(true)
+                .SetStartItem(cursor + offset);
             menu.Ended += (source, viewer, _) =>
             {
                 if (viewer == slot && _menus.GetValueOrDefault(slot) == source)
@@ -77,7 +83,7 @@ internal sealed class PanoramaMenu : IDisposable
 
             if (backLabel is not null)
             {
-                menu.AddItem(backLabel);
+                menu.AddItem(backLabel).SetPinnedItem(0);
             }
 
             if (options.Count == 0)
