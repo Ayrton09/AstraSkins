@@ -13,6 +13,7 @@
     "SslMode": "required"
   },
   "Menu": {
+    "UsePanorama": true,
     "ItemsPerPage": 5,
     "TimeoutSeconds": 25,
     "CooldownMilliseconds": 180,

@@ -1,4 +1,5 @@
 ﻿using System.Net;
+using System.Runtime.CompilerServices;
 using CounterStrikeSharp.API;
 using CounterStrikeSharp.API.Core;
 using CounterStrikeSharp.API.Core.Translations;
@@ -9,12 +10,13 @@ using AstraSkins.Models;
 
 namespace AstraSkins;
 
-public sealed class MenuManager
+public sealed class MenuManager : IDisposable
 {
     private readonly SkinManager _skinManager;
     private readonly PluginConfig _config;
     private readonly IStringLocalizer _localizer;
     private readonly ILogger _logger;
+    private readonly PanoramaMenu? _panorama;
     private readonly Dictionary<int, PlayerMenuState> _states = new();
     private readonly Dictionary<int, float> _savedVelocity = new();
 
@@ -33,6 +35,38 @@ public sealed class MenuManager
         _config = config;
         _localizer = localizer;
         _logger = logger;
+        if (config.Menu.UsePanorama)
+        {
+            try
+            {
+                _panorama = LoadPanorama();
+            }
+            catch (Exception ex) when (ex is FileNotFoundException or FileLoadException or BadImageFormatException
+                                           or TypeLoadException or MissingMethodException or EntryPointNotFoundException
+                                           or DllNotFoundException)
+            {
+                _logger.LogDebug(ex, "Could not load the cs2menus bridge.");
+            }
+        }
+
+        _logger.LogInformation("Astra Skins menu renderer: {Renderer}.", _panorama is null ? "WASD" : "Panorama");
+    }
+
+    // Keep the optional bridge out of the caller's JIT compilation so the
+    // built-in UI still loads when the shared DLL is absent.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static PanoramaMenu? LoadPanorama() => PanoramaMenu.TryCreate();
+
+    public void Dispose()
+    {
+        try
+        {
+            CloseAll();
+        }
+        finally
+        {
+            _panorama?.Dispose();
+        }
     }
 
     public void OpenMain(CCSPlayerController player)
@@ -154,13 +188,14 @@ public sealed class MenuManager
 
     public void Close(CCSPlayerController player, bool clearScreen = true)
     {
-        if (!_states.Remove(player.Slot))
+        if (!_states.Remove(player.Slot, out var state))
         {
             return;
         }
 
+        _panorama?.Close(player.Slot);
         Unfreeze(player);
-        if (clearScreen && player.IsValid)
+        if (!state.UsesPanorama && clearScreen && player.IsValid)
         {
             SafePrint(player, " ");
         }
@@ -175,12 +210,18 @@ public sealed class MenuManager
                 Close(player);
             }
         }
+
+        foreach (var slot in _states.Keys.ToArray())
+        {
+            CloseSlot(slot);
+        }
     }
 
     public void CloseSlot(int slot)
     {
         _states.Remove(slot);
         _savedVelocity.Remove(slot);
+        _panorama?.Close(slot);
     }
 
     public void OnTick()
@@ -193,7 +234,7 @@ public sealed class MenuManager
         var now = DateTime.UtcNow;
         foreach (var player in Utilities.GetPlayers().Where(p => p is { IsValid: true }))
         {
-            if (!_states.TryGetValue(player.Slot, out var state) || !state.IsOpen)
+            if (!_states.TryGetValue(player.Slot, out var state) || !state.IsOpen || state.UsesPanorama)
             {
                 continue;
             }
@@ -305,7 +346,6 @@ public sealed class MenuManager
         state.LastSelectionKey = null;
         state.LastInteractionUtc = DateTime.UtcNow;
         InvalidateOptions(state);
-        Freeze(player);
         Render(player, state);
     }
 
@@ -372,7 +412,11 @@ public sealed class MenuManager
         }
 
         var optionIndex = Math.Clamp(state.Cursor, 0, options.Count - 1);
-        var option = options[optionIndex];
+        SelectOption(state, options[optionIndex]);
+    }
+
+    private void SelectOption(PlayerMenuState state, MenuOption option)
+    {
         if (option.ThrottleSelection)
         {
             // Throttle repeats of the same option; picking a different option
@@ -417,9 +461,13 @@ public sealed class MenuManager
 
     public void InvalidateAll()
     {
-        foreach (var state in _states.Values)
+        foreach (var state in _states.Values.ToArray())
         {
             InvalidateOptions(state);
+            if (state.UsesPanorama && Utilities.GetPlayerFromSlot(state.Slot) is { IsValid: true } player)
+            {
+                Close(player);
+            }
         }
     }
 
@@ -575,7 +623,7 @@ public sealed class MenuManager
     // buttons that went down this frame, so no previous-state tracking needed.
     public void OnButtonsChanged(CCSPlayerController player, PlayerButtons pressed)
     {
-        if (!_states.TryGetValue(player.Slot, out var state) || !state.IsOpen)
+        if (!_states.TryGetValue(player.Slot, out var state) || !state.IsOpen || state.UsesPanorama)
         {
             return;
         }
@@ -1745,15 +1793,68 @@ public sealed class MenuManager
         return true;
     }
 
+    private void OnPanoramaSelection(PlayerMenuState state, IReadOnlyList<MenuOption> options, int item)
+    {
+        if (_states.GetValueOrDefault(state.Slot) != state ||
+            Utilities.GetPlayerFromSlot(state.Slot) is not { IsValid: true } player)
+        {
+            return;
+        }
+
+        state.ApplyingPanoramaSelection = true;
+        try
+        {
+            if (item == -1)
+            {
+                GoBack(player, state);
+            }
+            else if (item >= 0 && item < options.Count)
+            {
+                state.Cursor = item;
+                SelectOption(state, options[item]);
+            }
+
+            state.LastInteractionUtc = DateTime.UtcNow;
+        }
+        finally
+        {
+            state.ApplyingPanoramaSelection = false;
+        }
+
+        if (_states.GetValueOrDefault(state.Slot) == state)
+        {
+            Render(player, state);
+        }
+    }
+
     private void Render(CCSPlayerController player, PlayerMenuState state)
     {
-        if (!player.IsValid || !state.IsOpen)
+        if (!player.IsValid || !state.IsOpen || state.ApplyingPanoramaSelection)
         {
             return;
         }
 
         var options = GetOptions(state);
         state.Cursor = Math.Clamp(state.Cursor, 0, Math.Max(0, options.Count - 1));
+        var title = GetTitle(player, state);
+        if (_panorama is not null && !state.PanoramaUnavailable)
+        {
+            state.UsesPanorama = _panorama.Show(player.Slot, title, options, state.Cursor, _config.Menu.TimeoutSeconds,
+                state.BackStack.Count > 0 ? _localizer.ForPlayer(player, "menu.back") : null,
+                _localizer.ForPlayer(player, "menu.no_entries"),
+                item => OnPanoramaSelection(state, options, item),
+                () => CloseSlot(state.Slot));
+            if (state.UsesPanorama)
+            {
+                Unfreeze(player);
+                return;
+            }
+
+            _panorama.Close(player.Slot);
+            state.PanoramaUnavailable = true;
+        }
+
+        Freeze(player);
         // Five rows at most: with six, the footer falls off the bottom of the
         // overlay as soon as the rows get taller (Chinese glyphs, the cursor
         // brackets), and which client that hits cannot be known from here.
@@ -1766,7 +1867,6 @@ public sealed class MenuManager
 
         var end = Math.Min(options.Count, start + visibleItems);
 
-        var title = GetTitle(player, state);
         var encodedTitle = WebUtility.HtmlEncode(TrimForOverlay(title, MaxTitleLength));
         var lines = new List<string>
         {

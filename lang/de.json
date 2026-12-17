@@ -64,6 +64,7 @@
   "astra.attach_no_weapon": "Halte die Waffe, die du anpassen möchtest. Messer tragen weder Sticker noch Anhänger.",
   "menu.equipped": "{0} ausgerüstet.",
   "menu.save_failed": "Auswahl konnte nicht gespeichert werden.",
+  "menu.back": "Zurück",
   "menu.no_entries": "Keine Einträge verfügbar",
   "menu.configure_all": "Alle Waffen konfigurieren",
   "menu.knife": "Messer",

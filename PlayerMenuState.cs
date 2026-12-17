@@ -40,6 +40,9 @@ public enum MenuPurpose
 public sealed class PlayerMenuState
 {
     public bool PreferZh { get; set; }
+    public bool UsesPanorama { get; set; }
+    public bool PanoramaUnavailable { get; set; }
+    public bool ApplyingPanoramaSelection { get; set; }
     public int Slot { get; init; }
     public MenuView View { get; set; }
     public Stack<MenuSnapshot> BackStack { get; } = new();

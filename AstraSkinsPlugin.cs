@@ -54,7 +54,7 @@ public sealed class AstraSkinsPlugin : BasePlugin, IPluginConfig<PluginConfig>
     public PluginConfig Config { get; set; } = new();
 
     public override string ModuleName => "Astra Skins";
-    public override string ModuleVersion => "1.2.10";
+    public override string ModuleVersion => "1.2.10.1";
     public override string ModuleAuthor => "Ayrton09";
     public override string ModuleDescription => string.Empty;
 
@@ -127,7 +127,7 @@ public sealed class AstraSkinsPlugin : BasePlugin, IPluginConfig<PluginConfig>
         // on screen; hand both back before the manager goes away.
         try
         {
-            _menuManager?.CloseAll();
+            _menuManager?.Dispose();
         }
         catch (Exception ex)
         {
@@ -1351,6 +1351,7 @@ public sealed class AstraSkinsPlugin : BasePlugin, IPluginConfig<PluginConfig>
     // nothing to stop and is left alone.
     private void OnMapEnd()
     {
+        _menuManager?.CloseAll();
         _carriedOverSteamIds.Clear();
         _carriedOverSteamIds.UnionWith(_shutdownSteamIds);
         _skinManager?.KeepRoundRandomFor(_shutdownSteamIds);

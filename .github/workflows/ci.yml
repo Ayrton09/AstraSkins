@@ -21,7 +21,9 @@ jobs:
           dotnet-version: '10.0.x'
 
       - name: Build
-        run: dotnet build -c Release
+        run: |
+          bash scripts/fetch-cs2menus-bridge.sh
+          dotnet build -c Release
 
       - name: Check tag matches ModuleVersion
         if: github.ref_type == 'tag'

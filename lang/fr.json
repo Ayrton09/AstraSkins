@@ -64,6 +64,7 @@
   "astra.attach_no_weapon": "Tenez l'arme que vous voulez personnaliser. Les couteaux ne portent ni stickers ni breloques.",
   "menu.equipped": "{0} équipé.",
   "menu.save_failed": "Impossible d'enregistrer la sélection.",
+  "menu.back": "Retour",
   "menu.no_entries": "Aucune entrée disponible",
   "menu.configure_all": "Configurer toutes les armes",
   "menu.knife": "Couteau",

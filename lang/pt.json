@@ -64,6 +64,7 @@
   "astra.attach_no_weapon": "Segure a arma que deseja personalizar. Facas não recebem adesivos nem chaveiros.",
   "menu.equipped": "Você equipou {0}.",
   "menu.save_failed": "Não foi possível salvar a seleção.",
+  "menu.back": "Voltar",
   "menu.no_entries": "Nenhuma entrada disponível",
   "menu.configure_all": "Configurar todas as armas",
   "menu.knife": "Faca",
