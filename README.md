@@ -133,7 +133,7 @@ The Panorama browser opens at the screen edge and displays CS2 inventory art for
 
 In Panorama, click the scroll bar's arrows to move one row at a time, or click the track to jump to a position in the catalog. Click a tile to equip it. For mouse-wheel scrolling, bind `astra_scroll_up` and `astra_scroll_down` to `MWHEELUP` and `MWHEELDOWN` in the CS2 console. Binding those keys replaces their existing actions.
 
-Install [cs2menus 2.1.6 and its CounterStrikeSharp bridge](https://github.com/FemboyKZ/mm-cs2menus/releases/tag/2.1.6) and mount its Workshop addon with MultiAddonManager to enable Panorama. AstraSkins falls back to its WASD overlay when Panorama is unavailable or `Menu.UsePanorama` is set to `false`. The overlay uses these controls.
+Install [cs2menus 2.1.6 and its CounterStrikeSharp bridge](https://github.com/FemboyKZ/mm-cs2menus/releases/tag/2.1.6) and mount its Workshop addon with MultiAddonManager to enable Panorama. AstraSkins retries the bridge on map start and when you reopen the menu if cs2menus was still starting. AstraSkins uses the WASD overlay when Panorama is unavailable or `Menu.UsePanorama` is set to `false`. The overlay uses these controls.
 
 | Key | Action |
 | --- | --- |

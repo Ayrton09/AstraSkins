@@ -54,7 +54,7 @@ public sealed class AstraSkinsPlugin : BasePlugin, IPluginConfig<PluginConfig>
     public PluginConfig Config { get; set; } = new();
 
     public override string ModuleName => "Astra Skins";
-    public override string ModuleVersion => "1.2.10.6";
+    public override string ModuleVersion => "1.2.10.7";
     public override string ModuleAuthor => "Ayrton09";
     public override string ModuleDescription => string.Empty;
 
@@ -1375,6 +1375,7 @@ public sealed class AstraSkinsPlugin : BasePlugin, IPluginConfig<PluginConfig>
     private void OnMapStart(string mapName)
     {
         _skinManager?.ResetTeamPreviewTracking();
+        _menuManager?.TryInitializePanorama();
     }
 
     // The client keeps music alive across map loads, and the round start

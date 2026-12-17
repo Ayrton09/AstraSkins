@@ -16,11 +16,14 @@ public sealed class MenuManager : IDisposable
     private readonly PluginConfig _config;
     private readonly IStringLocalizer _localizer;
     private readonly ILogger _logger;
-    private readonly PanoramaMenu? _panorama;
+    private readonly string _moduleDirectory;
+    private PanoramaMenu? _panorama;
+    private long _nextPanoramaRetryAt;
     private readonly Dictionary<int, PlayerMenuState> _states = new();
     private readonly Dictionary<int, float> _savedVelocity = new();
 
     private const int InitialInputDelayMilliseconds = 200;
+    private const int PanoramaRetryIntervalMilliseconds = 2000;
     private const int MaxTitleLength = 46;
     private const int MaxItemLabelLength = 34;
     private const int CursorBracketColumns = 4;
@@ -35,21 +38,37 @@ public sealed class MenuManager : IDisposable
         _config = config;
         _localizer = localizer;
         _logger = logger;
-        if (config.Menu.UsePanorama)
+        _moduleDirectory = moduleDirectory;
+        TryInitializePanorama();
+        if (_panorama is null)
         {
-            try
-            {
-                _panorama = LoadPanorama(moduleDirectory, logger);
-            }
-            catch (Exception ex) when (ex is FileNotFoundException or FileLoadException or BadImageFormatException
-                                           or TypeLoadException or MissingMethodException or EntryPointNotFoundException
-                                           or DllNotFoundException)
-            {
-                _logger.LogInformation("Could not load the cs2menus bridge: {Reason}", ex.Message);
-            }
+            _logger.LogInformation("Astra Skins menu renderer: WASD.");
+        }
+    }
+
+    // CSS can load AstraSkins before Metamod has activated cs2menus. Retry
+    // when the map starts and on new menu requests, outside the render loop.
+    internal void TryInitializePanorama()
+    {
+        if (!_config.Menu.UsePanorama || _panorama is not null)
+        {
+            return;
         }
 
-        _logger.LogInformation("Astra Skins menu renderer: {Renderer}.", _panorama is null ? "WASD" : "Panorama");
+        try
+        {
+            _panorama = LoadPanorama(_moduleDirectory, _logger);
+            if (_panorama is not null)
+            {
+                _logger.LogInformation("Astra Skins menu renderer: Panorama.");
+            }
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or FileLoadException or BadImageFormatException
+                                       or TypeLoadException or MissingMethodException or EntryPointNotFoundException
+                                       or DllNotFoundException)
+        {
+            _logger.LogInformation("Could not load the cs2menus bridge: {Reason}", ex.Message);
+        }
     }
 
     // Keep the optional bridge out of the caller's JIT compilation so the
@@ -329,8 +348,14 @@ public sealed class MenuManager : IDisposable
         return state;
     }
 
-    private static void ResetInputState(CCSPlayerController player, PlayerMenuState state)
+    private void ResetInputState(CCSPlayerController player, PlayerMenuState state)
     {
+        if (_panorama is null && _config.Menu.UsePanorama && Environment.TickCount64 >= _nextPanoramaRetryAt)
+        {
+            _nextPanoramaRetryAt = Environment.TickCount64 + PanoramaRetryIntervalMilliseconds;
+            TryInitializePanorama();
+        }
+
         var now = DateTime.UtcNow;
         state.OpenedAtUtc = now;
         state.LastInputUtc = now;
@@ -338,6 +363,7 @@ public sealed class MenuManager : IDisposable
         state.LastSelectionKey = null;
         state.LastInteractionUtc = now;
         state.DeadPollingActive = false;
+        state.PanoramaUnavailable = false;
         try
         {
             state.PreviousButtons = player.Buttons;
