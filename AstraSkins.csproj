@@ -9,6 +9,13 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <Reference Include="CounterStrikeSharp.Cs2Menus">
+      <HintPath>.references/CounterStrikeSharp.Cs2Menus.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <ItemGroup>
     <PackageReference Include="CounterStrikeSharp.API" Version="1.0.381" />
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.16" />
     <!-- Pinned to the patched SQLitePCLRaw line; Microsoft.Data.Sqlite 10.x still pulls 2.1.x (GHSA-2m69-gcr7-jv3q). -->

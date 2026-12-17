@@ -2,7 +2,7 @@
 
 # Astra Skins
 
-**Weapon skins, knives, gloves, agents, stickers and charms for Counter-Strike 2, with a built-in WASD menu, per-player customization, and database-backed persistence.**
+**Weapon skins, knives, gloves, agents, stickers and charms for Counter-Strike 2, with a mouse-driven Panorama menu, a built-in WASD fallback, per-player customization, and database-backed persistence.**
 
 [![CS2](https://img.shields.io/badge/game-Counter--Strike%202-orange)](https://www.counter-strike.net/)
 [![CounterStrikeSharp](https://img.shields.io/badge/CounterStrikeSharp-%E2%89%A5%201.0.375-blue)](https://github.com/roflmuffin/CounterStrikeSharp)
@@ -18,7 +18,7 @@
 ## Features
 
 - 🎨 **1,400+ weapon skins, 20 knives with 696 finishes, 8 glove types, 63 agents, 108 music kits, 11,000+ stickers, 78 charms**: all data-driven from JSON, no datasets baked into the code.
-- 🕹️ **Built-in WASD menu**: navigate with `W`/`S`, select with `E`, go back with `Shift` or `A`. No external menu plugin required.
+- 🕹️ **In-game cosmetic browser**: click through items in Panorama with cs2menus, or use AstraSkins’ built-in WASD menu.
 - 🔧 **Per-player customization**: custom paint seed, wear/float, name tags, and StatTrak counters via `!seed`, `!wear`, `!nametag`, and `!stattrak`; name tags and StatTrak work on the default skin too.
 - 🔎 **Search**: `!ws <text>` finds any skin, knife, glove, agent, or music kit without scrolling through pages.
 - 🏷️ **Stickers and charms**: up to five stickers and a charm on every gun, with or without a skin, browsed by tournament and capsule or found with `!stickers <text>` and `!charms <text>`.
@@ -127,6 +127,14 @@ Both can be disabled entirely in the config.
 
 ## Menu Controls
 
+Open `!ws` and click a category or a weapon. Click an item to equip it, use **Back** to return to the previous list, and click the close button to dismiss the menu. A check mark identifies the equipped item. Direct commands such as `!knife`, `!gloves`, `!agents`, `!stickers` and `!charms` also open Panorama.
+
+The Panorama browser opens at the screen edge and displays CS2 inventory art for the catalog, including weapon and knife finishes, gloves, agents, stickers, charms and music kits. **Move left** and **Move right** switch sides. Click the game view to release the pointer, then use your normal inspect key to see the equipped item with its applied wear, pattern and accessories. Left-click the game again to return to menu navigation.
+
+In Panorama, click the scroll bar's arrows to move one row at a time, or click the track to jump to a position in the catalog. Click a tile to equip it. For mouse-wheel scrolling, bind `astra_scroll_up` and `astra_scroll_down` to `MWHEELUP` and `MWHEELDOWN` in the CS2 console. Binding those keys replaces their existing actions.
+
+Install [cs2menus 2.1.6 and its CounterStrikeSharp bridge](https://github.com/FemboyKZ/mm-cs2menus/releases/tag/2.1.6) and mount its Workshop addon with MultiAddonManager to enable Panorama. AstraSkins retries the bridge on map start and when you reopen the menu if cs2menus was still starting. AstraSkins uses the WASD overlay when Panorama is unavailable or `Menu.UsePanorama` is set to `false`. The overlay uses these controls.
+
 | Key | Action |
 | --- | --- |
 | `W` / `S` | Move up / down |
@@ -134,7 +142,7 @@ Both can be disabled entirely in the config.
 | `Shift` or `A` | Back (one key only with `Menu.BackKey`) |
 | `R` | Close |
 
-The menu items are numbered as a visual guide for orientation; navigation is by keys, not numbers. While the menu is open the player is held in place. With `Menu.CloseOnRoundStart` on, every open menu closes when a new round starts. Heads up: `E` still performs its normal in-world action (open doors, pick up weapons, defuse), so avoid confirming a selection while standing on the bomb.
+The WASD overlay holds the player in place. With `Menu.CloseOnRoundStart` on, every open menu closes when a new round starts. Heads up: `E` still performs its normal in-world action (open doors, pick up weapons, defuse), so avoid confirming a selection while standing on the bomb.
 
 Every skin, knife, glove, agent and music kit list starts with a **Default** row that removes the selection and is marked when nothing is selected: the stock finish of a gun or knife (stickers, charms, name tags and counters saved for it stay on), the default knife, the default gloves, the default agent (back on the next spawn) and the default music kit.
 
@@ -206,6 +214,7 @@ Stickers use the game's stock placement, size and wear for each slot; there is n
     "SslMode": "required"
   },
   "Menu": {
+    "UsePanorama": true,
     "ItemsPerPage": 5,
     "TimeoutSeconds": 25,
     "CooldownMilliseconds": 180,
@@ -295,12 +304,13 @@ Stickers use the game's stock placement, size and wear for each slot; there is n
 | Key | What it does |
 | --- | --- |
 | `DatabaseMode` | `"sqlite"` or `"mysql"`; required, validated at startup |
-| `Menu.ItemsPerPage` | Visible menu rows (3–5). Values up to 10 are accepted and capped at 5, so the footer always fits |
+| `Menu.UsePanorama` | Use the mouse-driven Panorama menu when available. Defaults to true |
+| `Menu.ItemsPerPage` | Visible WASD menu rows (3–5). Values up to 10 are accepted and capped at 5, so the footer always fits |
 | `Menu.TimeoutSeconds` | Menu auto-closes after this many idle seconds |
 | `Menu.CooldownMilliseconds` | Minimum delay between menu key presses |
 | `Menu.SelectionCooldownMilliseconds` | Minimum delay between skin selections |
 | `Menu.AllowWhileDead` | Allow opening the menu while dead |
-| `Menu.BackKey` | Key that goes back one view: `"Both"` (default, Shift and A), `"Shift"` or `"A"`. From the first view `Shift` closes the menu and `A` does nothing, so a strafe tap never closes it |
+| `Menu.BackKey` | WASD overlay key that goes back one view: `"Both"` (default, Shift and A), `"Shift"` or `"A"`. From the first view `Shift` closes the menu and `A` does nothing, so a strafe tap never closes it |
 | `Menu.CloseOnRoundStart` | Close every open menu when a new round starts, so the overlay does not sit over the round start. Off by default, since the end of a round is when most players open the menu |
 | `Customization.Enabled` | Master switch for `!seed` / `!wear` / `!nametag` |
 | `Customization.Permission` | Restrict customization to a flag; empty = everyone |
@@ -391,10 +401,13 @@ CS2 updates can break this signature. When that happens the plugin keeps running
 ## Building from Source
 
 ```bash
+bash scripts/fetch-cs2menus-bridge.sh
 dotnet build -c Release
 ```
 
-Requires the .NET 10 SDK. Deployable output lands in `bin/Release/net10.0/`.
+Requires the .NET 10 SDK, curl and Python 3. The script fetches and verifies the shared bridge for compilation. Deployable output lands in `bin/Release/net10.0/`.
+
+Run `python3 tools/generate_preview_images.py` after refreshing the catalog to regenerate the mapping against the CS2 item schema and cs2menus image classes.
 
 The release zip does not ship the Linux SQLite library from the NuGet package, which needs glibc 2.34 and fails to load on older host images (Debian 11, Ubuntu 20.04). `scripts/build_sqlite_linux.sh` builds the same SQLite, with the same options, against glibc 2.31 (the Steam Runtime 3 baseline CS2 runs on) using zig, and `scripts/package.sh` puts that build in the zip; CI runs both.
 

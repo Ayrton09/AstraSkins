@@ -58,7 +58,8 @@ public sealed class SkinManager : IDisposable
     private int _round;
     private readonly object _storageQueueLock = new();
     private Task _storageQueue = Task.CompletedTask;
-    private ulong _nextItemId = MinimumCustomItemId;
+    // Clients can keep the material cache across a plugin hot reload.
+    private ulong _nextItemId = (ulong)Random.Shared.NextInt64((long)MinimumCustomItemId, int.MaxValue);
     private bool _disposed;
 
     private static readonly Dictionary<int, string> WeaponEntityByDefinitionIndex = new()
@@ -133,6 +134,7 @@ public sealed class SkinManager : IDisposable
     };
 
     public DefinitionCatalog Catalog { get; private set; }
+    internal event Action<CCSPlayerController>? ProfileLoaded;
 
     public SkinManager(
         ISkinStorage storage,
@@ -188,6 +190,11 @@ public sealed class SkinManager : IDisposable
         _rolledKnifeSkins.Clear();
         _profileRetryAfterUtc.Clear();
 
+        FlushStorage();
+    }
+
+    internal void FlushStorage()
+    {
         Task pendingStorageWork;
         lock (_storageQueueLock)
         {
@@ -201,13 +208,10 @@ public sealed class SkinManager : IDisposable
 
         try
         {
-            // Unload only happens on an explicit plugin unload/reload, not on
-            // map change, so blocking briefly here is cheap. Dropping writes
-            // silently is not, hence the warning.
             if (!pendingStorageWork.Wait(TimeSpan.FromSeconds(3)))
             {
                 _logger.LogWarning(
-                    "Astra Skins unloaded while database writes were still pending; the most recent selections may not have been saved.");
+                    "Astra Skins still has pending database work at shutdown. The most recent selections may not have been saved.");
             }
         }
         catch
@@ -331,7 +335,7 @@ public sealed class SkinManager : IDisposable
             return;
         }
 
-        if (!_profiles.TryGetValue(steamId, out var profile))
+        if (!_loadedProfiles.Contains(steamId) || !_profiles.TryGetValue(steamId, out var profile))
         {
             _activeSteamIds.Add(steamId);
             LoadProfileInBackground(steamId, applyAfterLoad: true, logFailures);
@@ -398,7 +402,8 @@ public sealed class SkinManager : IDisposable
 
     public bool SetWeaponSkin(CCSPlayerController player, string weaponEntity, string cosmeticId)
     {
-        if (!CanUseWeapons(player) || !Catalog.WeaponSkinsById.TryGetValue(cosmeticId, out var skin) || !CanUse(player, skin))
+        if (!CanUseWeapons(player) || !Catalog.WeaponsByEntity.TryGetValue(weaponEntity, out var weapon) ||
+            !Catalog.WeaponSkinsById.TryGetValue(cosmeticId, out var skin) || !weapon.Skins.Contains(skin) || !CanUse(player, skin))
         {
             return false;
         }
@@ -407,6 +412,11 @@ public sealed class SkinManager : IDisposable
         var profile = GetProfile(player);
         profile.WeaponSkins[weaponEntity] = cosmeticId;
         QueueStorageWrite($"weapon skin {cosmeticId} ({weaponEntity}) for {steamId}", () => _storage.SaveWeaponSkin(steamId, weaponEntity, cosmeticId));
+        if (ResolveUsableStickers(player, profile, weaponEntity) is not null)
+        {
+            BumpStickerWear(steamId, profile, weaponEntity);
+        }
+
         ApplyWeaponSelection(player, weaponEntity, skin, logFailures: true, takeOver: true);
         return true;
     }
@@ -428,12 +438,15 @@ public sealed class SkinManager : IDisposable
         var profile = GetProfile(player);
         profile.KnifeSkinId = cosmeticId;
         _rolledKnifeSkins.Remove(steamId);
-        QueueStorageWrite($"knife skin {cosmeticId} for {steamId}", () => _storage.SaveKnifeSkin(steamId, cosmeticId));
-        if (knife is not null)
+        if (knife is null)
+        {
+            QueueStorageWrite($"knife skin {cosmeticId} for {steamId}", () => _storage.SaveKnifeSkin(steamId, cosmeticId));
+        }
+        else
         {
             profile.KnifeId = knife.Id;
-            var knifeId = knife.Id;
-            QueueStorageWrite($"knife type {knifeId} for {steamId}", () => _storage.SaveKnifeType(steamId, knifeId));
+            QueueStorageWrite($"knife skin {cosmeticId} and type {knife.Id} for {steamId}", () =>
+                _storage.SaveSelections(steamId, [("knife", KnifeTarget, cosmeticId), ("knife_type", KnifeTarget, knife.Id)]));
         }
 
         ApplyKnifeSelection(player, skin, logFailures: true);
@@ -454,7 +467,6 @@ public sealed class SkinManager : IDisposable
         var carriesRoll = _rolledKnifeSkins.TryGetValue(steamId, out var rolledId) && rolledId == profile.KnifeSkinId;
         profile.KnifeId = knife.Id;
         var selectedKnifeId = knife.Id;
-        QueueStorageWrite($"knife type {selectedKnifeId} for {steamId}", () => _storage.SaveKnifeType(steamId, selectedKnifeId));
         if (carried is not null)
         {
             profile.KnifeSkinId = carried.Id;
@@ -464,16 +476,19 @@ public sealed class SkinManager : IDisposable
             if (carriesRoll)
             {
                 _rolledKnifeSkins[steamId] = carriedId;
+                QueueStorageWrite($"knife type {selectedKnifeId} for {steamId}", () => _storage.SaveKnifeType(steamId, selectedKnifeId));
             }
             else
             {
-                QueueStorageWrite($"knife skin {carriedId} for {steamId}", () => _storage.SaveKnifeSkin(steamId, carriedId));
+                QueueStorageWrite($"knife type {selectedKnifeId} and skin {carriedId} for {steamId}", () =>
+                    _storage.SaveSelections(steamId, [("knife_type", KnifeTarget, selectedKnifeId), ("knife", KnifeTarget, carriedId)]));
             }
 
             ApplyKnifeSelection(player, carried, logFailures: true);
             return true;
         }
 
+        QueueStorageWrite($"knife type {selectedKnifeId} for {steamId}", () => _storage.SaveKnifeType(steamId, selectedKnifeId));
         ApplyKnifeTypeSelection(player, knife, logFailures: true);
         return true;
     }
@@ -2876,13 +2891,13 @@ public sealed class SkinManager : IDisposable
                 PruneUnknownSelections(_profiles[steamId64]);
                 _loadedProfiles.Add(steamId64);
 
-                if (!applyAfterLoadRequested)
+                var player = Utilities.GetPlayers().FirstOrDefault(p => IsUsablePlayer(p) && p.SteamID == steamId64);
+                if (player is null)
                 {
                     return;
                 }
 
-                var player = Utilities.GetPlayers().FirstOrDefault(p => IsUsablePlayer(p) && p.SteamID == steamId64);
-                if (player is not null)
+                if (applyAfterLoadRequested)
                 {
                     if (_regiveAfterLoad.Remove(steamId64))
                     {
@@ -2893,6 +2908,8 @@ public sealed class SkinManager : IDisposable
                         ApplyToPlayer(player, logFailures);
                     }
                 }
+
+                ProfileLoaded?.Invoke(player);
             });
         });
     }
@@ -3326,7 +3343,11 @@ public sealed class SkinManager : IDisposable
         try
         {
             var itemDefinitionIndex = agent.ItemDefinitionIndex.GetValueOrDefault();
-            pawn.SetModel(agent.Model);
+            if (!string.Equals(GetAgentModel(pawn), agent.Model, StringComparison.OrdinalIgnoreCase))
+            {
+                pawn.SetModel(agent.Model);
+            }
+
             pawn.CharacterDefIndex = itemDefinitionIndex;
             pawn.StrVOPrefix = agent.VoicePrefix ?? string.Empty;
             pawn.HasFemaleVoice = agent.HasFemaleVoice ?? IsFemaleVoicePrefix(agent.VoicePrefix);
@@ -3341,6 +3362,11 @@ public sealed class SkinManager : IDisposable
             _logger.LogWarning(ex, "Astra Skins failed to apply agent {AgentId} model {Model} for player {SteamId}.", agent.Id, agent.Model, player.SteamID);
             return false;
         }
+    }
+
+    internal static string? GetAgentModel(CCSPlayerPawn pawn)
+    {
+        return pawn.CBodyComponent?.As<CBodyComponentSkeletonInstance>().SkeletonInstance.ModelState.ModelName;
     }
 
     // Everything that lives on the CEconItemView itself, shared by live weapons
@@ -3677,7 +3703,7 @@ public sealed class SkinManager : IDisposable
             oldClip = Math.Max(0, oldWeapon.Clip1);
             oldReserve = oldWeapon.ReserveAmmo.Length > 0 ? Math.Max(0, oldWeapon.ReserveAmmo[0]) : 0;
 
-            ApplyCosmeticToWeapon(player, oldWeapon, skin, isKnife: false, logFailures);
+            ApplyCosmeticToWeapon(player, oldWeapon, skin, isKnife: false, logFailures, weaponEntity);
             var newWeapon = player.GiveNamedItem<CBasePlayerWeapon>(weaponEntity);
             if (newWeapon is null)
             {
@@ -3685,6 +3711,9 @@ public sealed class SkinManager : IDisposable
                 return false;
             }
 
+            // Paint before the initial network snapshot, so the client first
+            // builds the replacement's view model with the full econ item.
+            ApplyCosmeticToWeapon(player, newWeapon, skin, isKnife: false, logFailures, weaponEntity);
             oldWeapon.AddEntityIOEvent("Kill", oldWeapon, null, string.Empty, 0.01f);
 
             Server.NextFrame(() =>
@@ -3697,7 +3726,6 @@ public sealed class SkinManager : IDisposable
                 try
                 {
                     RestoreAmmo(newWeapon, oldClip, oldReserve);
-                    ApplyCosmeticToWeapon(player, newWeapon, skin, isKnife: false, logFailures, weaponEntity);
 
                     // The engine finishes initializing the new weapon after this
                     // frame, refilling the clip and clearing the StatTrak netprop,
@@ -3713,7 +3741,7 @@ public sealed class SkinManager : IDisposable
                                 RestoreAmmo(newWeapon, oldClip, oldReserve);
                             }
 
-                            ApplyCosmeticToWeapon(player, newWeapon, skin, isKnife: false, logFailures: false, weaponEntity);
+                            ApplyMatchingWeapon(player, newWeapon, GetProfile(player), logFailures: false);
                         }
                     });
                     if (wasActive)
@@ -3807,6 +3835,7 @@ public sealed class SkinManager : IDisposable
                 return false;
             }
 
+            Apply(newKnife, logFailures);
             oldKnife.AddEntityIOEvent("Kill", oldKnife, null, string.Empty, 0.01f);
 
             Server.NextFrame(() =>
@@ -3823,8 +3852,6 @@ public sealed class SkinManager : IDisposable
 
                 try
                 {
-                    Apply(newKnife, logFailures);
-
                     // Same settle window as weapons: the StatTrak counter is a
                     // netprop the engine clears while it finishes the entity.
                     _scheduleDelayed?.Invoke(0.2f, () =>
@@ -3834,7 +3861,7 @@ public sealed class SkinManager : IDisposable
                             return;
                         }
 
-                        Apply(newKnife, log: false);
+                        ApplyMatchingWeapon(player, newKnife, GetProfile(player), logFailures: false);
                     });
 
                     if (knifeWasActive)
@@ -4548,6 +4575,10 @@ public sealed class SkinManager : IDisposable
         TrySetStateChanged(weapon, "CEconEntity", "m_nFallbackSeed");
         TrySetStateChanged(weapon, "CEconEntity", "m_flFallbackWear");
         TrySetStateChanged(weapon, "CEconEntity", "m_nFallbackStatTrak");
+        // The item view is embedded under the weapon's attribute container.
+        // The fallback paint fields alone do not publish its item identity.
+        var itemOffset = (int)NativeAPI.GetSchemaOffset("CAttributeContainer", "m_Item");
+        MarkEconItemStateChanged(weapon, "CEconEntity", "m_AttributeManager", itemOffset);
     }
 
     private void MarkGlovesStateChanged(CCSPlayerPawn pawn)
@@ -4565,6 +4596,7 @@ public sealed class SkinManager : IDisposable
         "m_bInitialized",
         "m_iItemDefinitionIndex",
         "m_iEntityQuality",
+        "m_iItemID",
         "m_iItemIDHigh",
         "m_iItemIDLow",
         "m_iAccountID",
@@ -4578,11 +4610,16 @@ public sealed class SkinManager : IDisposable
             .Select(f => (f, (int)NativeAPI.GetSchemaOffset("CEconItemView", f)))
             .ToArray());
 
-    private void MarkEconItemStateChanged(CBaseEntity entity, string className, string fieldName)
+    private void MarkEconItemStateChanged(CBaseEntity entity, string className, string fieldName, int itemOffset = 0)
     {
+        if (!NativeAPI.IsSchemaFieldNetworked(className, fieldName))
+        {
+            return;
+        }
+
         foreach (var (_, offset) in NetworkedEconItemFields.Value)
         {
-            TrySetStateChanged(entity, className, fieldName, offset);
+            TrySetStateChanged(entity, className, fieldName, itemOffset + offset);
         }
     }
 
