@@ -540,7 +540,7 @@ public sealed class MenuManager : IDisposable
                     if (current is null) return;
                     state.Weapon = weapon;
                     ChangeView(current, state, MenuView.WeaponSkins, push: true);
-                }, LabelColor: RarityColor(equippedRarity)));
+                }, LabelColor: RarityColor(equippedRarity), PreviewId: equippedId ?? weapon.EntityName));
             }
         }
 
@@ -566,7 +566,7 @@ public sealed class MenuManager : IDisposable
 
                 state.Knife = knife;
                 ChangeView(current, state, MenuView.KnifeSkins, push: true);
-            }, LabelColor: RarityColor(knifeRarity) ?? "#8bdcff"));
+            }, LabelColor: RarityColor(knifeRarity) ?? "#8bdcff", PreviewId: profile.KnifeSkinId ?? knife?.Id ?? (player.Team == CsTeam.Terrorist ? "weapon_knife_t" : "weapon_knife")));
         }
 
         if (_skinManager.CanUseGloves(player))
@@ -575,16 +575,17 @@ public sealed class MenuManager : IDisposable
             {
                 var current = Utilities.GetPlayerFromSlot(state.Slot);
                 if (current is not null) ChangeView(current, state, MenuView.GloveTypes, push: true);
-            }, LabelColor: "#8bdcff"));
+            }, LabelColor: "#8bdcff", PreviewId: profile.GloveSkinId ?? "glove-default"));
         }
 
         if (_skinManager.CanUseAgents(player))
         {
+            var team = player.Team == CsTeam.Terrorist ? "t" : "ct";
             options.Add(new MenuOption($"{visualIndex++}. {_localizer.ForPlayer(player, "menu.agents")}", () =>
             {
                 var current = Utilities.GetPlayerFromSlot(state.Slot);
                 if (current is not null) ChangeView(current, state, MenuView.AgentTeams, push: true);
-            }, LabelColor: "#b58fff"));
+            }, LabelColor: "#b58fff", PreviewId: profile.AgentIdsByTeam.GetValueOrDefault(team) ?? $"agent-default-{team}"));
         }
 
         if (_skinManager.CanUseMusicKits(player))
@@ -593,7 +594,7 @@ public sealed class MenuManager : IDisposable
             {
                 var current = Utilities.GetPlayerFromSlot(state.Slot);
                 if (current is not null) ChangeView(current, state, MenuView.MusicKits, push: true);
-            }, LabelColor: MusicKitColor));
+            }, LabelColor: MusicKitColor, PreviewId: $"music-{profile.MusicKitId ?? "default"}"));
         }
 
         if (_skinManager.CanUseStickers(player))
@@ -772,7 +773,7 @@ public sealed class MenuManager : IDisposable
                     InvalidateOptions(state);
                 },
                 string.IsNullOrWhiteSpace(profile.MusicKitId),
-                ThrottleSelection: true)
+                ThrottleSelection: true, PreviewId: "music-default")
         };
 
         options.AddRange(_skinManager.Catalog.MusicKits
@@ -798,7 +799,7 @@ public sealed class MenuManager : IDisposable
                     Render(current, state);
                 },
                 k.Id.Equals(profile.MusicKitId, StringComparison.OrdinalIgnoreCase),
-                ThrottleSelection: true)));
+                ThrottleSelection: true, PreviewId: $"music-{k.Id}")));
 
         return options;
     }
@@ -813,7 +814,7 @@ public sealed class MenuManager : IDisposable
                 if (player is null) return;
                 state.Weapon = w;
                 ChangeView(player, state, WeaponTargetView(state.Purpose), push: true);
-            }))
+            }, PreviewId: w.EntityName))
             .ToList();
     }
 
@@ -850,7 +851,7 @@ public sealed class MenuManager : IDisposable
                 if (current is null) return;
                 state.Weapon = weapon;
                 ChangeView(current, state, WeaponTargetView(state.Purpose), push: true);
-            }, hasAttachment));
+            }, hasAttachment, PreviewId: profile.WeaponSkins.GetValueOrDefault(weapon.EntityName) ?? weapon.EntityName));
         }
 
         options.Add(new MenuOption(_localizer.ForPlayer(player, "menu.configure_all"), () =>
@@ -913,7 +914,7 @@ public sealed class MenuManager : IDisposable
                 state.LastInteractionUtc = DateTime.UtcNow;
                 InvalidateOptions(state);
                 Render(current, state);
-            }, equipped is not null, ThrottleSelection: state.PendingStickerId is not null, LabelColor: RarityColor(equipped?.Rarity)));
+            }, equipped is not null, ThrottleSelection: state.PendingStickerId is not null, LabelColor: RarityColor(equipped?.Rarity), PreviewId: equipped?.Id));
         }
 
         return options;
@@ -1025,7 +1026,7 @@ public sealed class MenuManager : IDisposable
                 var current = Utilities.GetPlayerFromSlot(state.Slot);
                 if (current is null) return;
                 ApplySticker(current, state, weapon, slot, sticker);
-            }, sticker.Id.Equals(equippedId, StringComparison.OrdinalIgnoreCase), ThrottleSelection: true, LabelColor: RarityColor(sticker.Rarity), SelectionKey: sticker.Id))
+            }, sticker.Id.Equals(equippedId, StringComparison.OrdinalIgnoreCase), ThrottleSelection: true, LabelColor: RarityColor(sticker.Rarity), SelectionKey: sticker.Id, PreviewId: sticker.Id))
             .ToList();
     }
 
@@ -1088,7 +1089,7 @@ public sealed class MenuManager : IDisposable
                 state.PendingStickerId = sticker.Id;
                 state.PendingStickerName = sticker.Localized(zh);
                 ChangeView(current, state, MenuView.StickerSlots, push: true);
-            }, LabelColor: RarityColor(sticker.Rarity)));
+            }, LabelColor: RarityColor(sticker.Rarity), PreviewId: sticker.Id));
         }
 
         return options;
@@ -1161,7 +1162,7 @@ public sealed class MenuManager : IDisposable
                 var current = Utilities.GetPlayerFromSlot(state.Slot);
                 if (current is null) return;
                 ApplyKeychain(current, state, weapon, keychain);
-            }, keychain.Id.Equals(equippedId, StringComparison.OrdinalIgnoreCase), ThrottleSelection: true, LabelColor: RarityColor(keychain.Rarity), SelectionKey: keychain.Id))
+            }, keychain.Id.Equals(equippedId, StringComparison.OrdinalIgnoreCase), ThrottleSelection: true, LabelColor: RarityColor(keychain.Rarity), SelectionKey: keychain.Id, PreviewId: keychain.Id))
             .ToList();
     }
 
@@ -1221,7 +1222,7 @@ public sealed class MenuManager : IDisposable
                 var current = Utilities.GetPlayerFromSlot(state.Slot);
                 if (current is null) return;
                 ApplyKeychain(current, state, weapon, keychain);
-            }, keychain.Id.Equals(equippedId, StringComparison.OrdinalIgnoreCase), ThrottleSelection: true, LabelColor: RarityColor(keychain.Rarity), SelectionKey: keychain.Id));
+            }, keychain.Id.Equals(equippedId, StringComparison.OrdinalIgnoreCase), ThrottleSelection: true, LabelColor: RarityColor(keychain.Rarity), SelectionKey: keychain.Id, PreviewId: keychain.Id));
         }
 
         return options;
@@ -1356,7 +1357,7 @@ public sealed class MenuManager : IDisposable
         var weaponEntity = state.Weapon.EntityName;
         var options = new List<MenuOption>
         {
-            DefaultOption(state, "menu.skin.default", selectedId is null, current => _skinManager.ClearWeaponSkin(current, weaponEntity))
+            DefaultOption(state, "menu.skin.default", selectedId is null, current => _skinManager.ClearWeaponSkin(current, weaponEntity), previewId: weaponEntity)
         };
         options.AddRange(state.Weapon.Skins
             .Where(s => player is null || _skinManager.CanUse(player, s))
@@ -1380,14 +1381,14 @@ public sealed class MenuManager : IDisposable
                     : $"{AstraSkinsPlugin.FormatPrefix()} {_localizer.ForPlayer(current, "menu.save_failed")}");
                 state.LastInteractionUtc = DateTime.UtcNow;
                 Render(current, state);
-            }, s.Id.Equals(selectedId, StringComparison.OrdinalIgnoreCase), ThrottleSelection: true, LabelColor: RarityColor(s.Rarity))));
+            }, s.Id.Equals(selectedId, StringComparison.OrdinalIgnoreCase), ThrottleSelection: true, LabelColor: RarityColor(s.Rarity), PreviewId: s.Id)));
         return options;
     }
 
     // The "Default" row at the top of a list: drops the selection and marks
     // itself when nothing is selected. A clear that had nothing to drop just
     // re-renders, like picking the row that is already selected.
-    private MenuOption DefaultOption(PlayerMenuState state, string labelKey, bool selected, Func<CCSPlayerController, bool> clear, string messageKey = "menu.equipped")
+    private MenuOption DefaultOption(PlayerMenuState state, string labelKey, bool selected, Func<CCSPlayerController, bool> clear, string messageKey = "menu.equipped", string? previewId = null)
     {
         var player = Utilities.GetPlayerFromSlot(state.Slot);
         return new MenuOption(_localizer.ForPlayer(player, labelKey), () =>
@@ -1401,7 +1402,7 @@ public sealed class MenuManager : IDisposable
 
             state.LastInteractionUtc = DateTime.UtcNow;
             Render(current, state);
-        }, selected, ThrottleSelection: true);
+        }, selected, ThrottleSelection: true, PreviewId: previewId);
     }
 
     private IReadOnlyList<MenuOption> BuildKnifeOptions(PlayerMenuState state)
@@ -1415,7 +1416,7 @@ public sealed class MenuManager : IDisposable
         {
             // Marked only when nothing is saved and the knife in hand is not a
             // catalog one either (the row below would be marked then).
-            DefaultOption(state, "menu.knife.default", profile is { KnifeSkinId: null } && selectedKnifeId is null, current => _skinManager.ClearKnife(current))
+            DefaultOption(state, "menu.knife.default", profile is { KnifeSkinId: null } && selectedKnifeId is null, current => _skinManager.ClearKnife(current), previewId: player?.Team == CsTeam.Terrorist ? "weapon_knife_t" : "weapon_knife")
         };
         options.AddRange(_skinManager.Catalog.Knives
             .Where(k => player is null || _skinManager.CanUse(player, k))
@@ -1437,7 +1438,7 @@ public sealed class MenuManager : IDisposable
                     : $"{AstraSkinsPlugin.FormatPrefix()} {_localizer.ForPlayer(current, "menu.save_failed")}");
                 state.LastInteractionUtc = DateTime.UtcNow;
                 Render(current, state);
-            }, k.Id.Equals(selectedKnifeId, StringComparison.OrdinalIgnoreCase), ThrottleSelection: true)));
+            }, k.Id.Equals(selectedKnifeId, StringComparison.OrdinalIgnoreCase), ThrottleSelection: true, PreviewId: k.Id)));
         return options;
     }
 
@@ -1452,7 +1453,7 @@ public sealed class MenuManager : IDisposable
         var selectedId = player is not null ? _skinManager.GetProfile(player).KnifeSkinId : null;
         var options = new List<MenuOption>
         {
-            DefaultOption(state, "menu.skin.default", selectedId is null, current => _skinManager.ClearKnifeSkin(current))
+            DefaultOption(state, "menu.skin.default", selectedId is null, current => _skinManager.ClearKnifeSkin(current), previewId: state.Knife.Id)
         };
         options.AddRange(state.Knife.Skins
             .Where(s => player is null || _skinManager.CanUse(player, s))
@@ -1473,7 +1474,7 @@ public sealed class MenuManager : IDisposable
                     : $"{AstraSkinsPlugin.FormatPrefix()} {_localizer.ForPlayer(current, "menu.save_failed")}");
                 state.LastInteractionUtc = DateTime.UtcNow;
                 Render(current, state);
-            }, s.Id.Equals(selectedId, StringComparison.OrdinalIgnoreCase), ThrottleSelection: true, LabelColor: RarityColor(s.Rarity))));
+            }, s.Id.Equals(selectedId, StringComparison.OrdinalIgnoreCase), ThrottleSelection: true, LabelColor: RarityColor(s.Rarity), PreviewId: s.Id)));
         return options;
     }
 
@@ -1482,7 +1483,7 @@ public sealed class MenuManager : IDisposable
         var player = Utilities.GetPlayerFromSlot(state.Slot);
         var options = new List<MenuOption>
         {
-            DefaultOption(state, "menu.gloves.default", player is not null && _skinManager.GetProfile(player).GloveSkinId is null, current => _skinManager.ClearGloveSkin(current))
+            DefaultOption(state, "menu.gloves.default", player is not null && _skinManager.GetProfile(player).GloveSkinId is null, current => _skinManager.ClearGloveSkin(current), previewId: "glove-default")
         };
         options.AddRange(_skinManager.Catalog.Gloves
             .Where(g => player is null || _skinManager.CanUse(player, g))
@@ -1492,7 +1493,7 @@ public sealed class MenuManager : IDisposable
                 if (current is null) return;
                 state.Glove = g;
                 ChangeView(current, state, MenuView.GloveSkins, push: true);
-            })));
+            }, PreviewId: g.Id)));
         return options;
     }
 
@@ -1507,7 +1508,7 @@ public sealed class MenuManager : IDisposable
         var selectedId = player is not null ? _skinManager.GetProfile(player).GloveSkinId : null;
         var options = new List<MenuOption>
         {
-            DefaultOption(state, "menu.gloves.default", selectedId is null, current => _skinManager.ClearGloveSkin(current))
+            DefaultOption(state, "menu.gloves.default", selectedId is null, current => _skinManager.ClearGloveSkin(current), previewId: "glove-default")
         };
         options.AddRange(state.Glove.Skins
             .Where(s => player is null || _skinManager.CanUse(player, s))
@@ -1528,7 +1529,7 @@ public sealed class MenuManager : IDisposable
                     : $"{AstraSkinsPlugin.FormatPrefix()} {_localizer.ForPlayer(current, "menu.save_failed")}");
                 state.LastInteractionUtc = DateTime.UtcNow;
                 Render(current, state);
-            }, s.Id.Equals(selectedId, StringComparison.OrdinalIgnoreCase), ThrottleSelection: true, LabelColor: RarityColor(s.Rarity))));
+            }, s.Id.Equals(selectedId, StringComparison.OrdinalIgnoreCase), ThrottleSelection: true, LabelColor: RarityColor(s.Rarity), PreviewId: s.Id)));
         return options;
     }
 
@@ -1576,7 +1577,7 @@ public sealed class MenuManager : IDisposable
         var team = state.AgentTeam;
         var options = new List<MenuOption>
         {
-            DefaultOption(state, "menu.agent.default", player is not null && selectedId is null, current => _skinManager.ClearAgent(current, team), "menu.agent.cleared")
+            DefaultOption(state, "menu.agent.default", player is not null && selectedId is null, current => _skinManager.ClearAgent(current, team), "menu.agent.cleared", $"agent-default-{team}")
         };
         options.AddRange(_skinManager.Catalog.Agents
             .Where(a => a.Team.Equals(state.AgentTeam, StringComparison.OrdinalIgnoreCase))
@@ -1598,7 +1599,7 @@ public sealed class MenuManager : IDisposable
                     : $"{AstraSkinsPlugin.FormatPrefix()} {_localizer.ForPlayer(current, "menu.save_failed")}");
                 state.LastInteractionUtc = DateTime.UtcNow;
                 Render(current, state);
-            }, a.Id.Equals(selectedId, StringComparison.OrdinalIgnoreCase), ThrottleSelection: true, LabelColor: RarityColor(a.Rarity))));
+            }, a.Id.Equals(selectedId, StringComparison.OrdinalIgnoreCase), ThrottleSelection: true, LabelColor: RarityColor(a.Rarity), PreviewId: a.Id)));
         return options;
     }
 
@@ -1624,7 +1625,7 @@ public sealed class MenuManager : IDisposable
         var catalog = _skinManager.Catalog;
         var options = new List<MenuOption>();
 
-        void Add(string label, bool selected, Func<CCSPlayerController, bool> apply, string? rarity = null, string? color = null)
+        void Add(string label, string previewId, bool selected, Func<CCSPlayerController, bool> apply, string? rarity = null, string? color = null)
         {
             options.Add(new MenuOption(label, () =>
             {
@@ -1640,7 +1641,7 @@ public sealed class MenuManager : IDisposable
                     : $"{AstraSkinsPlugin.FormatPrefix()} {_localizer.ForPlayer(current, "menu.save_failed")}");
                 state.LastInteractionUtc = DateTime.UtcNow;
                 Render(current, state);
-            }, selected, ThrottleSelection: true, LabelColor: color ?? RarityColor(rarity)));
+            }, selected, ThrottleSelection: true, LabelColor: color ?? RarityColor(rarity), PreviewId: previewId));
         }
 
         // Every section answers to its module switch and flag.
@@ -1664,7 +1665,7 @@ public sealed class MenuManager : IDisposable
                 var skinId = skin.Id;
                 var selected = profile.WeaponSkins.TryGetValue(entity, out var equipped) &&
                                equipped.Equals(skinId, StringComparison.OrdinalIgnoreCase);
-                Add(label, selected, current => _skinManager.SetWeaponSkin(current, entity, skinId), skin.Rarity);
+                Add(label, skinId, selected, current => _skinManager.SetWeaponSkin(current, entity, skinId), skin.Rarity);
             }
         }
 
@@ -1691,7 +1692,7 @@ public sealed class MenuManager : IDisposable
 
                 var skinId = skin.Id;
                 var selected = skinId.Equals(profile.KnifeSkinId, StringComparison.OrdinalIgnoreCase);
-                Add(label, selected, current => _skinManager.SetKnifeSkin(current, skinId), skin.Rarity);
+                Add(label, skinId, selected, current => _skinManager.SetKnifeSkin(current, skinId), skin.Rarity);
             }
         }
 
@@ -1718,7 +1719,7 @@ public sealed class MenuManager : IDisposable
 
                 var skinId = skin.Id;
                 var selected = skinId.Equals(profile.GloveSkinId, StringComparison.OrdinalIgnoreCase);
-                Add(label, selected, current => _skinManager.SetGloveSkin(current, skinId), skin.Rarity);
+                Add(label, skinId, selected, current => _skinManager.SetGloveSkin(current, skinId), skin.Rarity);
             }
         }
 
@@ -1740,7 +1741,7 @@ public sealed class MenuManager : IDisposable
             var team = agent.Team;
             var selected = profile.AgentIdsByTeam.TryGetValue(team, out var equippedAgent) &&
                            equippedAgent.Equals(agentId, StringComparison.OrdinalIgnoreCase);
-            Add(label, selected, current => _skinManager.SetAgent(current, team, agentId), agent.Rarity);
+            Add(label, agentId, selected, current => _skinManager.SetAgent(current, team, agentId), agent.Rarity);
         }
 
         var preferZh = state.PreferZh;
@@ -1762,7 +1763,7 @@ public sealed class MenuManager : IDisposable
 
             var kitId = kit.Id;
             var selected = kitId.Equals(profile.MusicKitId, StringComparison.OrdinalIgnoreCase);
-            Add(label, selected, current => _skinManager.SetMusicKit(current, kitId), color: MusicKitColor);
+            Add(label, $"music-{kitId}", selected, current => _skinManager.SetMusicKit(current, kitId), color: MusicKitColor);
         }
 
         return options;
@@ -1839,9 +1840,8 @@ public sealed class MenuManager : IDisposable
         var title = GetTitle(player, state);
         if (_panorama is not null && !state.PanoramaUnavailable)
         {
-            state.UsesPanorama = _panorama.Show(player.Slot, title, options, state.Cursor, _config.Menu.TimeoutSeconds,
-                state.BackStack.Count > 0 ? _localizer.ForPlayer(player, "menu.back") : null,
-                _localizer.ForPlayer(player, "menu.no_entries"),
+            state.UsesPanorama = _panorama.Show(state, title, options, _config.Menu.TimeoutSeconds,
+                key => _localizer.ForPlayer(player, key),
                 item => OnPanoramaSelection(state, options, item),
                 () => CloseSlot(state.Slot));
             if (state.UsesPanorama)

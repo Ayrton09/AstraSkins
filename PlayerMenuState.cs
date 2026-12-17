@@ -41,6 +41,7 @@ public sealed class PlayerMenuState
 {
     public bool PreferZh { get; set; }
     public bool UsesPanorama { get; set; }
+    public bool PanoramaOnLeft { get; set; }
     public bool PanoramaUnavailable { get; set; }
     public bool ApplyingPanoramaSelection { get; set; }
     public int Slot { get; init; }
@@ -89,4 +90,4 @@ public sealed record MenuSnapshot(
 
 // SelectionKey tells two rows with the same label apart for the repeat
 // throttle (two stickers can share a name); it defaults to the label.
-public sealed record MenuOption(string Label, Action Action, bool IsSelected = false, bool ThrottleSelection = false, string? LabelColor = null, string? SelectionKey = null);
+public sealed record MenuOption(string Label, Action Action, bool IsSelected = false, bool ThrottleSelection = false, string? LabelColor = null, string? SelectionKey = null, string? PreviewId = null);

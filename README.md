@@ -129,6 +129,8 @@ Both can be disabled entirely in the config.
 
 Open `!ws` and click a category or a weapon. Click an item to equip it, use **Back** to return to the previous list, and click the close button to dismiss the menu. A check mark identifies the equipped item. Direct commands such as `!knife`, `!gloves`, `!agents`, `!stickers` and `!charms` also open Panorama.
 
+The Panorama browser opens at the screen edge and displays CS2 inventory art for the catalog, including weapon and knife finishes, gloves, agents, stickers, charms and music kits. **Move left** and **Move right** switch sides. Click the game view to release the pointer, then use your normal inspect key to see the equipped item with its applied wear, pattern and accessories. Left-click the game again to return to menu navigation.
+
 Install [cs2menus 2.1.6 and its CounterStrikeSharp bridge](https://github.com/FemboyKZ/mm-cs2menus/releases/tag/2.1.6) and mount its Workshop addon with MultiAddonManager to enable Panorama. AstraSkins falls back to its WASD overlay when Panorama is unavailable or `Menu.UsePanorama` is set to `false`. The overlay uses these controls.
 
 | Key | Action |
@@ -402,6 +404,8 @@ dotnet build -c Release
 ```
 
 Requires the .NET 10 SDK, curl and Python 3. The script fetches and verifies the shared bridge for compilation. Deployable output lands in `bin/Release/net10.0/`.
+
+Run `python3 tools/generate_preview_images.py` after refreshing the catalog to regenerate the mapping against the CS2 item schema and cs2menus image classes.
 
 The release zip does not ship the Linux SQLite library from the NuGet package, which needs glibc 2.34 and fails to load on older host images (Debian 11, Ubuntu 20.04). `scripts/build_sqlite_linux.sh` builds the same SQLite, with the same options, against glibc 2.31 (the Steam Runtime 3 baseline CS2 runs on) using zig, and `scripts/package.sh` puts that build in the zip; CI runs both.
 
