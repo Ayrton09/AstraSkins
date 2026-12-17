@@ -54,7 +54,7 @@ public sealed class AstraSkinsPlugin : BasePlugin, IPluginConfig<PluginConfig>
     public PluginConfig Config { get; set; } = new();
 
     public override string ModuleName => "Astra Skins";
-    public override string ModuleVersion => "1.2.10.5";
+    public override string ModuleVersion => "1.2.10.6";
     public override string ModuleAuthor => "Ayrton09";
     public override string ModuleDescription => string.Empty;
 
@@ -785,27 +785,8 @@ public sealed class AstraSkinsPlugin : BasePlugin, IPluginConfig<PluginConfig>
             }
 
             var item = weapon.AttributeManager.Item;
-            var attributes = item.NetworkedDynamicAttributes.Attributes;
-            var paint = "none";
-            var stickers = 0;
-            var charm = 0;
-            foreach (var attribute in attributes)
-            {
-                switch (attribute.AttributeDefinitionIndex)
-                {
-                    case 6: // set item texture prefab
-                        paint = attribute.Value.ToString(CultureInfo.InvariantCulture);
-                        break;
-                    case 113 or 117 or 121 or 125 or 129: // sticker slot id
-                        if (BitConverter.SingleToInt32Bits(attribute.Value) > 0) stickers++;
-                        break;
-                    case 299: // keychain slot 0 id
-                        charm = BitConverter.SingleToInt32Bits(attribute.Value);
-                        break;
-                }
-            }
-
-            command.ReplyToCommand($"{FormatPrefix()} Econ slot={player.Slot}: {weapon.DesignerName} def={item.ItemDefinitionIndex}, fallback={weapon.FallbackPaintKit}, paint={paint}, stickers={stickers}, charm={charm}");
+            var attributeCount = item.NetworkedDynamicAttributes.Attributes.Count;
+            command.ReplyToCommand($"{FormatPrefix()} Econ slot={player.Slot}: {weapon.DesignerName} def={item.ItemDefinitionIndex}, fallback={weapon.FallbackPaintKit}, attributes={attributeCount}");
         }
     }
 
