@@ -513,6 +513,15 @@ public sealed class MenuManager : IDisposable
         state.CachedOptions = null;
     }
 
+    internal void RefreshProfile(CCSPlayerController player)
+    {
+        if (_states.TryGetValue(player.Slot, out var state) && state.IsOpen)
+        {
+            InvalidateOptions(state);
+            Render(player, state);
+        }
+    }
+
     public void InvalidateAll()
     {
         foreach (var state in _states.Values.ToArray())
@@ -839,13 +848,6 @@ public sealed class MenuManager : IDisposable
                 {
                     var current = Utilities.GetPlayerFromSlot(state.Slot);
                     if (current is null) return;
-                    if (k.Id.Equals(_skinManager.GetProfile(current).MusicKitId, StringComparison.OrdinalIgnoreCase))
-                    {
-                        state.LastInteractionUtc = DateTime.UtcNow;
-                        Render(current, state);
-                        return;
-                    }
-
                     var saved = _skinManager.SetMusicKit(current, k.Id);
                     current.PrintToChat(saved
                         ? $"{AstraSkinsPlugin.FormatPrefix()} {_localizer.ForPlayer(current, "menu.equipped", Name(k))}"
@@ -1422,18 +1424,8 @@ public sealed class MenuManager : IDisposable
             .Select(s => new MenuOption(s.Localized(state.PreferZh), () =>
             {
                 var current = Utilities.GetPlayerFromSlot(state.Slot);
-                if (current is null || state.Weapon is null) return;
-                var currentSelectedId = _skinManager.GetProfile(current).WeaponSkins.TryGetValue(state.Weapon.EntityName, out var weaponSkinId)
-                    ? weaponSkinId
-                    : null;
-                if (s.Id.Equals(currentSelectedId, StringComparison.OrdinalIgnoreCase))
-                {
-                    state.LastInteractionUtc = DateTime.UtcNow;
-                    Render(current, state);
-                    return;
-                }
-
-                var saved = _skinManager.SetWeaponSkin(current, state.Weapon.EntityName, s.Id);
+                if (current is null) return;
+                var saved = _skinManager.SetWeaponSkin(current, weaponEntity, s.Id);
                 current.PrintToChat(saved
                     ? $"{AstraSkinsPlugin.FormatPrefix()} {_localizer.ForPlayer(current, "menu.equipped", s.Localized(state.PreferZh))}"
                     : $"{AstraSkinsPlugin.FormatPrefix()} {_localizer.ForPlayer(current, "menu.save_failed")}");
@@ -1445,7 +1437,7 @@ public sealed class MenuManager : IDisposable
 
     // The "Default" row at the top of a list: drops the selection and marks
     // itself when nothing is selected. A clear that had nothing to drop just
-    // re-renders, like picking the row that is already selected.
+    // re-renders.
     private MenuOption DefaultOption(PlayerMenuState state, string labelKey, bool selected, Func<CCSPlayerController, bool> clear, string messageKey = "menu.equipped", string? previewId = null)
     {
         var player = Utilities.GetPlayerFromSlot(state.Slot);
@@ -1482,13 +1474,6 @@ public sealed class MenuManager : IDisposable
             {
                 var current = Utilities.GetPlayerFromSlot(state.Slot);
                 if (current is null) return;
-                if (k.Id.Equals(_skinManager.GetProfile(current).KnifeId, StringComparison.OrdinalIgnoreCase))
-                {
-                    state.LastInteractionUtc = DateTime.UtcNow;
-                    Render(current, state);
-                    return;
-                }
-
                 state.Knife = k;
                 var saved = _skinManager.SetKnifeType(current, k.Id);
                 current.PrintToChat(saved
@@ -1519,13 +1504,6 @@ public sealed class MenuManager : IDisposable
             {
                 var current = Utilities.GetPlayerFromSlot(state.Slot);
                 if (current is null) return;
-                if (s.Id.Equals(_skinManager.GetProfile(current).KnifeSkinId, StringComparison.OrdinalIgnoreCase))
-                {
-                    state.LastInteractionUtc = DateTime.UtcNow;
-                    Render(current, state);
-                    return;
-                }
-
                 var saved = _skinManager.SetKnifeSkin(current, s.Id);
                 current.PrintToChat(saved
                     ? $"{AstraSkinsPlugin.FormatPrefix()} {_localizer.ForPlayer(current, "menu.equipped", s.Localized(state.PreferZh))}"
@@ -1574,13 +1552,6 @@ public sealed class MenuManager : IDisposable
             {
                 var current = Utilities.GetPlayerFromSlot(state.Slot);
                 if (current is null) return;
-                if (s.Id.Equals(_skinManager.GetProfile(current).GloveSkinId, StringComparison.OrdinalIgnoreCase))
-                {
-                    state.LastInteractionUtc = DateTime.UtcNow;
-                    Render(current, state);
-                    return;
-                }
-
                 var saved = _skinManager.SetGloveSkin(current, s.Id);
                 current.PrintToChat(saved
                     ? $"{AstraSkinsPlugin.FormatPrefix()} {_localizer.ForPlayer(current, "menu.equipped", s.Localized(state.PreferZh))}"
@@ -1643,15 +1614,8 @@ public sealed class MenuManager : IDisposable
             .Select(a => new MenuOption(a.Localized(state.PreferZh), () =>
             {
                 var current = Utilities.GetPlayerFromSlot(state.Slot);
-                if (current is null || state.AgentTeam is null) return;
-                if (a.Id.Equals(_skinManager.GetProfile(current).AgentIdsByTeam.GetValueOrDefault(state.AgentTeam), StringComparison.OrdinalIgnoreCase))
-                {
-                    state.LastInteractionUtc = DateTime.UtcNow;
-                    Render(current, state);
-                    return;
-                }
-
-                var saved = _skinManager.SetAgent(current, state.AgentTeam, a.Id);
+                if (current is null) return;
+                var saved = _skinManager.SetAgent(current, team, a.Id);
                 current.PrintToChat(saved
                     ? $"{AstraSkinsPlugin.FormatPrefix()} {_localizer.ForPlayer(current, "menu.equipped", a.Localized(state.PreferZh))}"
                     : $"{AstraSkinsPlugin.FormatPrefix()} {_localizer.ForPlayer(current, "menu.save_failed")}");

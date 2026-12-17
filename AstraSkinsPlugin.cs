@@ -54,7 +54,7 @@ public sealed class AstraSkinsPlugin : BasePlugin, IPluginConfig<PluginConfig>
     public PluginConfig Config { get; set; } = new();
 
     public override string ModuleName => "Astra Skins";
-    public override string ModuleVersion => "1.2.10.7";
+    public override string ModuleVersion => "1.2.10.8";
     public override string ModuleAuthor => "Ayrton09";
     public override string ModuleDescription => string.Empty;
 
@@ -207,6 +207,7 @@ public sealed class AstraSkinsPlugin : BasePlugin, IPluginConfig<PluginConfig>
             ModuleSwitches.From(config),
             config.RandomSkins);
         _menuManager = new MenuManager(_skinManager, config, Localizer, Logger, ModuleDirectory);
+        _skinManager.ProfileLoaded += _menuManager.RefreshProfile;
         _ready = true;
 
         Logger.LogInformation(
@@ -747,6 +748,7 @@ public sealed class AstraSkinsPlugin : BasePlugin, IPluginConfig<PluginConfig>
         {
             foreach (var current in Utilities.GetPlayers().Where(IsLiveHuman))
             {
+                ReportAgentState(current, command);
                 ReportWeaponEcon(current, command);
             }
 
@@ -759,15 +761,24 @@ public sealed class AstraSkinsPlugin : BasePlugin, IPluginConfig<PluginConfig>
         }
 
         var profile = _skinManager.GetProfile(player);
-        var agentT = profile.AgentIdsByTeam.TryGetValue("t", out var tAgent) ? tAgent : "none";
-        var agentCt = profile.AgentIdsByTeam.TryGetValue("ct", out var ctAgent) ? ctAgent : "none";
         command.ReplyToCommand($"{FormatPrefix()} Player: steam={player.SteamID}, team={player.Team}, ownedWeapons={_skinManager.GetOwnedWeaponDefinitions(player).Count}");
         var musicMvps = _skinManager.TryGetSelectedMusicKitId(player, out var selectedKitId) &&
                         profile.MusicKitMvpCounts.TryGetValue(selectedKitId, out var mvps)
             ? mvps
             : 0;
-        command.ReplyToCommand($"{FormatPrefix()} Selections: weapons={profile.WeaponSkins.Count}, knifeType={profile.KnifeId ?? "none"}, knifeSkin={profile.KnifeSkinId ?? "none"}, glove={profile.GloveSkinId ?? "none"}, agentT={agentT}, agentCT={agentCt}, musicKit={profile.MusicKitId ?? "none"} mvps={musicMvps}, stickers={profile.Stickers.Sum(s => s.Value.Count)}, keychains={profile.Keychains.Count}");
+        command.ReplyToCommand($"{FormatPrefix()} Selections: weapons={profile.WeaponSkins.Count}, knifeType={profile.KnifeId ?? "none"}, knifeSkin={profile.KnifeSkinId ?? "none"}, glove={profile.GloveSkinId ?? "none"}, musicKit={profile.MusicKitId ?? "none"} mvps={musicMvps}, stickers={profile.Stickers.Sum(s => s.Value.Count)}, keychains={profile.Keychains.Count}");
+        ReportAgentState(player, command);
         ReportWeaponEcon(player, command);
+    }
+
+    private void ReportAgentState(CCSPlayerController player, CommandInfo command)
+    {
+        var profile = _skinManager!.GetProfile(player);
+        var agentT = profile.AgentIdsByTeam.GetValueOrDefault("t", "none");
+        var agentCt = profile.AgentIdsByTeam.GetValueOrDefault("ct", "none");
+        var pawn = player.PlayerPawn.Value;
+        var model = pawn is { IsValid: true } ? SkinManager.GetAgentModel(pawn) : null;
+        command.ReplyToCommand($"{FormatPrefix()} Agents slot={player.Slot}: profileLoaded={_skinManager.IsProfileLoaded(player)}, team={player.Team}, agentT={agentT}, agentCT={agentCt}, model={model ?? "none"}");
     }
 
     private static void ReportWeaponEcon(CCSPlayerController player, CommandInfo command)
@@ -1041,12 +1052,26 @@ public sealed class AstraSkinsPlugin : BasePlugin, IPluginConfig<PluginConfig>
         var player = @event.Userid;
         if (_ready && IsLiveHuman(player))
         {
+            var slot = player!.Slot;
+            var steamId = player.SteamID;
+            var userId = player.UserId;
             AddTimer(0.25f, () =>
             {
                 if (IsLiveHuman(player))
                 {
                     _skinManager?.RollRoundRandom(player!);
                     _skinManager?.ApplyToPlayerWhenProfileReady(player!);
+                }
+            }, TimerFlags.STOP_ON_MAPCHANGE);
+
+            // The engine can update the pawn's model after the spawn event,
+            // including the first spawn after a restart.
+            AddTimer(1.5f, () =>
+            {
+                var current = Utilities.GetPlayerFromSlot(slot);
+                if (IsLiveHuman(current) && current!.SteamID == steamId && current.UserId == userId && current.PawnIsAlive)
+                {
+                    _skinManager?.ApplyAgentToPlayer(current);
                 }
             }, TimerFlags.STOP_ON_MAPCHANGE);
         }
@@ -1357,6 +1382,7 @@ public sealed class AstraSkinsPlugin : BasePlugin, IPluginConfig<PluginConfig>
             return;
         }
 
+        _skinManager.PreloadProfile(steamId.SteamId64);
     }
 
     private void EmitToClient(CCSPlayerController player, string soundEvent, string context)
@@ -1395,6 +1421,7 @@ public sealed class AstraSkinsPlugin : BasePlugin, IPluginConfig<PluginConfig>
         _carriedOverSteamIds.Clear();
         _carriedOverSteamIds.UnionWith(_shutdownSteamIds);
         _skinManager?.KeepRoundRandomFor(_shutdownSteamIds);
+        _skinManager?.FlushStorage();
         _shutdownSteamIds.Clear();
         Logger.LogDebug("Astra Skins map end: {Count} humans carried over.", _carriedOverSteamIds.Count);
     }

@@ -134,6 +134,7 @@ public sealed class SkinManager : IDisposable
     };
 
     public DefinitionCatalog Catalog { get; private set; }
+    internal event Action<CCSPlayerController>? ProfileLoaded;
 
     public SkinManager(
         ISkinStorage storage,
@@ -189,6 +190,11 @@ public sealed class SkinManager : IDisposable
         _rolledKnifeSkins.Clear();
         _profileRetryAfterUtc.Clear();
 
+        FlushStorage();
+    }
+
+    internal void FlushStorage()
+    {
         Task pendingStorageWork;
         lock (_storageQueueLock)
         {
@@ -202,13 +208,10 @@ public sealed class SkinManager : IDisposable
 
         try
         {
-            // Unload only happens on an explicit plugin unload/reload, not on
-            // map change, so blocking briefly here is cheap. Dropping writes
-            // silently is not, hence the warning.
             if (!pendingStorageWork.Wait(TimeSpan.FromSeconds(3)))
             {
                 _logger.LogWarning(
-                    "Astra Skins unloaded while database writes were still pending; the most recent selections may not have been saved.");
+                    "Astra Skins still has pending database work at shutdown. The most recent selections may not have been saved.");
             }
         }
         catch
@@ -332,7 +335,7 @@ public sealed class SkinManager : IDisposable
             return;
         }
 
-        if (!_profiles.TryGetValue(steamId, out var profile))
+        if (!_loadedProfiles.Contains(steamId) || !_profiles.TryGetValue(steamId, out var profile))
         {
             _activeSteamIds.Add(steamId);
             LoadProfileInBackground(steamId, applyAfterLoad: true, logFailures);
@@ -435,12 +438,15 @@ public sealed class SkinManager : IDisposable
         var profile = GetProfile(player);
         profile.KnifeSkinId = cosmeticId;
         _rolledKnifeSkins.Remove(steamId);
-        QueueStorageWrite($"knife skin {cosmeticId} for {steamId}", () => _storage.SaveKnifeSkin(steamId, cosmeticId));
-        if (knife is not null)
+        if (knife is null)
+        {
+            QueueStorageWrite($"knife skin {cosmeticId} for {steamId}", () => _storage.SaveKnifeSkin(steamId, cosmeticId));
+        }
+        else
         {
             profile.KnifeId = knife.Id;
-            var knifeId = knife.Id;
-            QueueStorageWrite($"knife type {knifeId} for {steamId}", () => _storage.SaveKnifeType(steamId, knifeId));
+            QueueStorageWrite($"knife skin {cosmeticId} and type {knife.Id} for {steamId}", () =>
+                _storage.SaveSelections(steamId, [("knife", KnifeTarget, cosmeticId), ("knife_type", KnifeTarget, knife.Id)]));
         }
 
         ApplyKnifeSelection(player, skin, logFailures: true);
@@ -461,7 +467,6 @@ public sealed class SkinManager : IDisposable
         var carriesRoll = _rolledKnifeSkins.TryGetValue(steamId, out var rolledId) && rolledId == profile.KnifeSkinId;
         profile.KnifeId = knife.Id;
         var selectedKnifeId = knife.Id;
-        QueueStorageWrite($"knife type {selectedKnifeId} for {steamId}", () => _storage.SaveKnifeType(steamId, selectedKnifeId));
         if (carried is not null)
         {
             profile.KnifeSkinId = carried.Id;
@@ -471,16 +476,19 @@ public sealed class SkinManager : IDisposable
             if (carriesRoll)
             {
                 _rolledKnifeSkins[steamId] = carriedId;
+                QueueStorageWrite($"knife type {selectedKnifeId} for {steamId}", () => _storage.SaveKnifeType(steamId, selectedKnifeId));
             }
             else
             {
-                QueueStorageWrite($"knife skin {carriedId} for {steamId}", () => _storage.SaveKnifeSkin(steamId, carriedId));
+                QueueStorageWrite($"knife type {selectedKnifeId} and skin {carriedId} for {steamId}", () =>
+                    _storage.SaveSelections(steamId, [("knife_type", KnifeTarget, selectedKnifeId), ("knife", KnifeTarget, carriedId)]));
             }
 
             ApplyKnifeSelection(player, carried, logFailures: true);
             return true;
         }
 
+        QueueStorageWrite($"knife type {selectedKnifeId} for {steamId}", () => _storage.SaveKnifeType(steamId, selectedKnifeId));
         ApplyKnifeTypeSelection(player, knife, logFailures: true);
         return true;
     }
@@ -2883,13 +2891,13 @@ public sealed class SkinManager : IDisposable
                 PruneUnknownSelections(_profiles[steamId64]);
                 _loadedProfiles.Add(steamId64);
 
-                if (!applyAfterLoadRequested)
+                var player = Utilities.GetPlayers().FirstOrDefault(p => IsUsablePlayer(p) && p.SteamID == steamId64);
+                if (player is null)
                 {
                     return;
                 }
 
-                var player = Utilities.GetPlayers().FirstOrDefault(p => IsUsablePlayer(p) && p.SteamID == steamId64);
-                if (player is not null)
+                if (applyAfterLoadRequested)
                 {
                     if (_regiveAfterLoad.Remove(steamId64))
                     {
@@ -2900,6 +2908,8 @@ public sealed class SkinManager : IDisposable
                         ApplyToPlayer(player, logFailures);
                     }
                 }
+
+                ProfileLoaded?.Invoke(player);
             });
         });
     }
@@ -3333,7 +3343,11 @@ public sealed class SkinManager : IDisposable
         try
         {
             var itemDefinitionIndex = agent.ItemDefinitionIndex.GetValueOrDefault();
-            pawn.SetModel(agent.Model);
+            if (!string.Equals(GetAgentModel(pawn), agent.Model, StringComparison.OrdinalIgnoreCase))
+            {
+                pawn.SetModel(agent.Model);
+            }
+
             pawn.CharacterDefIndex = itemDefinitionIndex;
             pawn.StrVOPrefix = agent.VoicePrefix ?? string.Empty;
             pawn.HasFemaleVoice = agent.HasFemaleVoice ?? IsFemaleVoicePrefix(agent.VoicePrefix);
@@ -3348,6 +3362,11 @@ public sealed class SkinManager : IDisposable
             _logger.LogWarning(ex, "Astra Skins failed to apply agent {AgentId} model {Model} for player {SteamId}.", agent.Id, agent.Model, player.SteamID);
             return false;
         }
+    }
+
+    internal static string? GetAgentModel(CCSPlayerPawn pawn)
+    {
+        return pawn.CBodyComponent?.As<CBodyComponentSkeletonInstance>().SkeletonInstance.ModelState.ModelName;
     }
 
     // Everything that lives on the CEconItemView itself, shared by live weapons
