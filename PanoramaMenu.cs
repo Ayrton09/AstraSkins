@@ -1,5 +1,7 @@
 using System.Text.Json;
 using CounterStrikeSharp.API;
+using CounterStrikeSharp.API.Core;
+using CounterStrikeSharp.API.Modules.Extensions;
 using Cs2Menus;
 using Microsoft.Extensions.Logging;
 
@@ -7,9 +9,15 @@ namespace AstraSkins;
 
 internal sealed class PanoramaMenu : IDisposable
 {
+    // Studio has twelve visible picture slots, arranged in rows of three.
+    private const int VisibleItems = 12;
+    private const int ScrollStep = 3;
     private readonly Cs2MenusBridge _bridge;
     private readonly Dictionary<int, Cs2Menu> _menus = new();
     private readonly IReadOnlyDictionary<string, string> _images;
+
+    public static int MoveViewport(int offset, int count, int direction) =>
+        Math.Clamp(offset + direction * ScrollStep, 0, Math.Max(0, count - VisibleItems));
 
     private PanoramaMenu(Cs2MenusBridge bridge, IReadOnlyDictionary<string, string> images)
     {
@@ -70,6 +78,8 @@ internal sealed class PanoramaMenu : IDisposable
         var hasBack = state.BackStack.Count > 0;
         var dockItem = hasBack ? 1 : 0;
         var offset = dockItem + 1;
+        var first = MoveViewport(state.PanoramaOffset, options.Count, 0);
+        state.PanoramaOffset = first;
         string DockLabel() => label(state.PanoramaOnLeft ? "menu.move_right" : "menu.move_left");
         var menu = _bridge.CreateMenu(MenuType.Panorama, title, (source, viewer, item) =>
         {
@@ -82,10 +92,11 @@ internal sealed class PanoramaMenu : IDisposable
                         state.PanoramaOnLeft = !state.PanoramaOnLeft;
                         source.SetItemText(dockItem, DockLabel());
                         Cs2MenusBridge.SetMirrored(slot, state.PanoramaOnLeft);
+                        HideUnusedHelp(slot);
                     }
                     else
                     {
-                        onSelect(hasBack && item == 0 ? -1 : item - offset);
+                        onSelect(hasBack && item == 0 ? -1 : first + item - offset);
                     }
                 }
             });
@@ -97,8 +108,7 @@ internal sealed class PanoramaMenu : IDisposable
             menu.SetLayout(MenuLayout.Studio)
                 .SetForceType()
                 .SetCloseOnSelect(false)
-                .SetExitButton(true)
-                .SetStartItem(state.Cursor + offset);
+                .SetExitButton(true);
             menu.Ended += (source, viewer, _) =>
             {
                 if (viewer == slot && _menus.GetValueOrDefault(slot) == source)
@@ -128,18 +138,19 @@ internal sealed class PanoramaMenu : IDisposable
                 menu.AddItem(label("menu.no_entries"), disabled: true);
             }
 
-            for (var index = 0; index < options.Count; index++)
+            for (var index = first; index < Math.Min(first + VisibleItems, options.Count); index++)
             {
                 var option = options[index];
+                var itemIndex = offset + index - first;
                 menu.AddItem(option.IsSelected ? $"✓ {option.Label}" : option.Label);
                 if (option.PreviewId is { } id && _images.TryGetValue(id, out var image))
                 {
-                    menu.SetItemImage(offset + index, image);
+                    menu.SetItemImage(itemIndex, image);
                 }
 
                 if (option.IsSelected)
                 {
-                    menu.SetItemHighlight(offset + index, true);
+                    menu.SetItemHighlight(itemIndex, true);
                 }
             }
 
@@ -158,7 +169,16 @@ internal sealed class PanoramaMenu : IDisposable
             Close(slot);
             _menus[slot] = menu;
             Cs2MenusBridge.SetMirrored(slot, state.PanoramaOnLeft);
-            Cs2MenusBridge.AddHint(slot, "LMB", label("menu.inspect_hint"));
+            if (options.Count > VisibleItems)
+            {
+                Cs2MenusBridge.AddHint(slot, "W S", label("menu.scroll_hint"));
+            }
+            else
+            {
+                Cs2MenusBridge.HideHint(slot);
+            }
+
+            HideUnusedHelp(slot);
             return true;
         }
         finally
@@ -167,6 +187,19 @@ internal sealed class PanoramaMenu : IDisposable
             {
                 menu.Dispose();
             }
+        }
+    }
+
+    private static void HideUnusedHelp(int slot)
+    {
+        // Older Studio layouts hide the help toggle by default. Newer Workshop
+        // copies leave it visible even when this display has no help entries.
+        var name = $"cs2menus_studio{slot}";
+        var layout = Utilities.FindAllEntitiesByDesignerName<CCSCustomHudLayout>("custom_hud_layout")
+            .FirstOrDefault(entity => entity.Entity?.Name == name);
+        if (layout is not null)
+        {
+            layout.SetHasClass("cs_help", "hidden", true);
         }
     }
 

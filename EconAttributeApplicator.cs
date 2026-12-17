@@ -167,6 +167,10 @@ internal sealed class EconAttributeApplicator
         if (keychainId is > 0)
         {
             _setOrAddAttributeValueByName!.Invoke(attributeListHandle, "keychain slot 0 id", BitConverter.Int32BitsToSingle(keychainId.Value));
+            _setOrAddAttributeValueByName.Invoke(attributeListHandle, "keychain slot 0 offset x", 0f);
+            _setOrAddAttributeValueByName.Invoke(attributeListHandle, "keychain slot 0 offset y", 0f);
+            _setOrAddAttributeValueByName.Invoke(attributeListHandle, "keychain slot 0 offset z", 0f);
+            _setOrAddAttributeValueByName.Invoke(attributeListHandle, "keychain slot 0 seed", 0f);
         }
     }
 

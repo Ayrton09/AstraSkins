@@ -66,7 +66,7 @@
   "menu.save_failed": "无法保存选择。",
   "menu.move_left": "移到左侧",
   "menu.move_right": "移到右侧",
-  "menu.inspect_hint": "点击菜单外以检视",
+  "menu.scroll_hint": "滚动",
   "menu.back": "返回",
   "menu.no_entries": "暂无可用条目",
   "menu.configure_all": "配置所有武器",

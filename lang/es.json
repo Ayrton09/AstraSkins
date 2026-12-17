@@ -66,7 +66,7 @@
   "menu.save_failed": "No se pudo guardar la selección.",
   "menu.move_left": "Mover a la izquierda",
   "menu.move_right": "Mover a la derecha",
-  "menu.inspect_hint": "Haz clic fuera del menú para inspeccionar",
+  "menu.scroll_hint": "Desplazar",
   "menu.back": "Atrás",
   "menu.no_entries": "No hay entradas disponibles",
   "menu.configure_all": "Configurar todas las armas",

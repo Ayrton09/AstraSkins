@@ -44,6 +44,9 @@ public sealed class PlayerMenuState
     public bool PanoramaOnLeft { get; set; }
     public bool PanoramaUnavailable { get; set; }
     public bool ApplyingPanoramaSelection { get; set; }
+    public int PanoramaOffset { get; set; }
+    public int PanoramaScrollDirection { get; set; }
+    public DateTime NextPanoramaScrollUtc { get; set; }
     public int Slot { get; init; }
     public MenuView View { get; set; }
     public Stack<MenuSnapshot> BackStack { get; } = new();
@@ -86,7 +89,8 @@ public sealed record MenuSnapshot(
     int StickerSlot = 0,
     StickerGroup? StickerGroup = null,
     StickerCapsule? StickerCapsule = null,
-    KeychainGroup? KeychainGroup = null);
+    KeychainGroup? KeychainGroup = null,
+    int PanoramaOffset = 0);
 
 // SelectionKey tells two rows with the same label apart for the repeat
 // throttle (two stickers can share a name); it defaults to the label.

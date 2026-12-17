@@ -66,7 +66,7 @@
   "menu.save_failed": "Не удалось сохранить выбор.",
   "menu.move_left": "Переместить влево",
   "menu.move_right": "Переместить вправо",
-  "menu.inspect_hint": "Для осмотра нажмите вне меню",
+  "menu.scroll_hint": "Прокрутка",
   "menu.back": "Назад",
   "menu.no_entries": "Нет доступных записей",
   "menu.configure_all": "Настроить всё оружие",

@@ -54,7 +54,7 @@ public sealed class AstraSkinsPlugin : BasePlugin, IPluginConfig<PluginConfig>
     public PluginConfig Config { get; set; } = new();
 
     public override string ModuleName => "Astra Skins";
-    public override string ModuleVersion => "1.2.10.3";
+    public override string ModuleVersion => "1.2.10.4";
     public override string ModuleAuthor => "Ayrton09";
     public override string ModuleDescription => string.Empty;
 
@@ -89,6 +89,14 @@ public sealed class AstraSkinsPlugin : BasePlugin, IPluginConfig<PluginConfig>
         RegisterCommand(commands.Wear, "Set a custom wear value for the held weapon.", CommandWear);
         RegisterCommand(commands.NameTag, "Set a custom name tag for the held weapon.", CommandNameTag);
         RegisterCommand(commands.StatTrak, "Toggle StatTrak on the held weapon.", CommandStatTrak);
+        AddCommand("astra_scroll_up", "Scroll up in the Astra Skins menu.", (player, _) =>
+        {
+            if (player is { IsValid: true }) _menuManager?.ScrollPanorama(player, -1);
+        });
+        AddCommand("astra_scroll_down", "Scroll down in the Astra Skins menu.", (player, _) =>
+        {
+            if (player is { IsValid: true }) _menuManager?.ScrollPanorama(player, 1);
+        });
 
         RegisterListener<Listeners.OnClientAuthorized>(OnClientAuthorized);
         RegisterListener<Listeners.OnMapStart>(OnMapStart);
@@ -735,7 +743,17 @@ public sealed class AstraSkinsPlugin : BasePlugin, IPluginConfig<PluginConfig>
         command.ReplyToCommand($"{FormatPrefix()} Data: weapons={catalog.Weapons.Count}/{weaponSkinCount}, knives={catalog.Knives.Count}/{knifeSkinCount}, gloves={catalog.Gloves.Count}/{gloveSkinCount}, agents={catalog.Agents.Count} voices={agentVoiceCount}, musicKits={catalog.MusicKits.Count}, stickers={catalog.Stickers.Count}, keychains={catalog.Keychains.Count}");
         command.ReplyToCommand($"{FormatPrefix()} Modules: {ModuleState("weapons", _config.Weapons.Enabled, _config.Weapons.Permission)}, {ModuleState("knives", _config.Knives.Enabled, _config.Knives.Permission)}, {ModuleState("gloves", _config.Gloves.Enabled, _config.Gloves.Permission)}, {ModuleState("agents", _config.Agents.Enabled, _config.Agents.Permission)}, {ModuleState("music", _config.MusicKits.Enabled, _config.MusicKits.Permission)}, {ModuleState("stickers", _config.Stickers.Enabled, _config.Stickers.Permission)}, {ModuleState("charms", _config.Keychains.Enabled, _config.Keychains.Permission)}, {ModuleState("customization", _config.Customization.Enabled, _config.Customization.Permission)}");
 
-        if (player is null || !IsLiveHuman(player))
+        if (player is null)
+        {
+            foreach (var current in Utilities.GetPlayers().Where(IsLiveHuman))
+            {
+                ReportWeaponEcon(current, command);
+            }
+
+            return;
+        }
+
+        if (!IsLiveHuman(player))
         {
             return;
         }
@@ -749,6 +767,46 @@ public sealed class AstraSkinsPlugin : BasePlugin, IPluginConfig<PluginConfig>
             ? mvps
             : 0;
         command.ReplyToCommand($"{FormatPrefix()} Selections: weapons={profile.WeaponSkins.Count}, knifeType={profile.KnifeId ?? "none"}, knifeSkin={profile.KnifeSkinId ?? "none"}, glove={profile.GloveSkinId ?? "none"}, agentT={agentT}, agentCT={agentCt}, musicKit={profile.MusicKitId ?? "none"} mvps={musicMvps}, stickers={profile.Stickers.Sum(s => s.Value.Count)}, keychains={profile.Keychains.Count}");
+        ReportWeaponEcon(player, command);
+    }
+
+    private static void ReportWeaponEcon(CCSPlayerController player, CommandInfo command)
+    {
+        if (player.PlayerPawn.Value?.WeaponServices is not { } services)
+        {
+            return;
+        }
+
+        foreach (var handle in services.MyWeapons)
+        {
+            if (handle.Value is not { IsValid: true } weapon)
+            {
+                continue;
+            }
+
+            var item = weapon.AttributeManager.Item;
+            var attributes = item.NetworkedDynamicAttributes.Attributes;
+            var paint = "none";
+            var stickers = 0;
+            var charm = 0;
+            foreach (var attribute in attributes)
+            {
+                switch (attribute.AttributeDefinitionIndex)
+                {
+                    case 6: // set item texture prefab
+                        paint = attribute.Value.ToString(CultureInfo.InvariantCulture);
+                        break;
+                    case 113 or 117 or 121 or 125 or 129: // sticker slot id
+                        if (BitConverter.SingleToInt32Bits(attribute.Value) > 0) stickers++;
+                        break;
+                    case 299: // keychain slot 0 id
+                        charm = BitConverter.SingleToInt32Bits(attribute.Value);
+                        break;
+                }
+            }
+
+            command.ReplyToCommand($"{FormatPrefix()} Econ slot={player.Slot}: {weapon.DesignerName} def={item.ItemDefinitionIndex}, fallback={weapon.FallbackPaintKit}, paint={paint}, stickers={stickers}, charm={charm}");
+        }
     }
 
     private static string ModuleState(string name, bool enabled, string permission)

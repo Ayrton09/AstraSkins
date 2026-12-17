@@ -58,7 +58,8 @@ public sealed class SkinManager : IDisposable
     private int _round;
     private readonly object _storageQueueLock = new();
     private Task _storageQueue = Task.CompletedTask;
-    private ulong _nextItemId = MinimumCustomItemId;
+    // Clients can keep the material cache across a plugin hot reload.
+    private ulong _nextItemId = (ulong)Random.Shared.NextInt64((long)MinimumCustomItemId, int.MaxValue);
     private bool _disposed;
 
     private static readonly Dictionary<int, string> WeaponEntityByDefinitionIndex = new()
@@ -398,7 +399,8 @@ public sealed class SkinManager : IDisposable
 
     public bool SetWeaponSkin(CCSPlayerController player, string weaponEntity, string cosmeticId)
     {
-        if (!CanUseWeapons(player) || !Catalog.WeaponSkinsById.TryGetValue(cosmeticId, out var skin) || !CanUse(player, skin))
+        if (!CanUseWeapons(player) || !Catalog.WeaponsByEntity.TryGetValue(weaponEntity, out var weapon) ||
+            !Catalog.WeaponSkinsById.TryGetValue(cosmeticId, out var skin) || !weapon.Skins.Contains(skin) || !CanUse(player, skin))
         {
             return false;
         }
@@ -407,6 +409,11 @@ public sealed class SkinManager : IDisposable
         var profile = GetProfile(player);
         profile.WeaponSkins[weaponEntity] = cosmeticId;
         QueueStorageWrite($"weapon skin {cosmeticId} ({weaponEntity}) for {steamId}", () => _storage.SaveWeaponSkin(steamId, weaponEntity, cosmeticId));
+        if (ResolveUsableStickers(player, profile, weaponEntity) is not null)
+        {
+            BumpStickerWear(steamId, profile, weaponEntity);
+        }
+
         ApplyWeaponSelection(player, weaponEntity, skin, logFailures: true, takeOver: true);
         return true;
     }
@@ -3677,7 +3684,7 @@ public sealed class SkinManager : IDisposable
             oldClip = Math.Max(0, oldWeapon.Clip1);
             oldReserve = oldWeapon.ReserveAmmo.Length > 0 ? Math.Max(0, oldWeapon.ReserveAmmo[0]) : 0;
 
-            ApplyCosmeticToWeapon(player, oldWeapon, skin, isKnife: false, logFailures);
+            ApplyCosmeticToWeapon(player, oldWeapon, skin, isKnife: false, logFailures, weaponEntity);
             var newWeapon = player.GiveNamedItem<CBasePlayerWeapon>(weaponEntity);
             if (newWeapon is null)
             {
@@ -3685,6 +3692,9 @@ public sealed class SkinManager : IDisposable
                 return false;
             }
 
+            // Paint before the initial network snapshot, so the client first
+            // builds the replacement's view model with the full econ item.
+            ApplyCosmeticToWeapon(player, newWeapon, skin, isKnife: false, logFailures, weaponEntity);
             oldWeapon.AddEntityIOEvent("Kill", oldWeapon, null, string.Empty, 0.01f);
 
             Server.NextFrame(() =>
@@ -3697,7 +3707,6 @@ public sealed class SkinManager : IDisposable
                 try
                 {
                     RestoreAmmo(newWeapon, oldClip, oldReserve);
-                    ApplyCosmeticToWeapon(player, newWeapon, skin, isKnife: false, logFailures, weaponEntity);
 
                     // The engine finishes initializing the new weapon after this
                     // frame, refilling the clip and clearing the StatTrak netprop,
@@ -3713,7 +3722,7 @@ public sealed class SkinManager : IDisposable
                                 RestoreAmmo(newWeapon, oldClip, oldReserve);
                             }
 
-                            ApplyCosmeticToWeapon(player, newWeapon, skin, isKnife: false, logFailures: false, weaponEntity);
+                            ApplyMatchingWeapon(player, newWeapon, GetProfile(player), logFailures: false);
                         }
                     });
                     if (wasActive)
@@ -3807,6 +3816,7 @@ public sealed class SkinManager : IDisposable
                 return false;
             }
 
+            Apply(newKnife, logFailures);
             oldKnife.AddEntityIOEvent("Kill", oldKnife, null, string.Empty, 0.01f);
 
             Server.NextFrame(() =>
@@ -3823,8 +3833,6 @@ public sealed class SkinManager : IDisposable
 
                 try
                 {
-                    Apply(newKnife, logFailures);
-
                     // Same settle window as weapons: the StatTrak counter is a
                     // netprop the engine clears while it finishes the entity.
                     _scheduleDelayed?.Invoke(0.2f, () =>
@@ -3834,7 +3842,7 @@ public sealed class SkinManager : IDisposable
                             return;
                         }
 
-                        Apply(newKnife, log: false);
+                        ApplyMatchingWeapon(player, newKnife, GetProfile(player), logFailures: false);
                     });
 
                     if (knifeWasActive)
@@ -4548,6 +4556,10 @@ public sealed class SkinManager : IDisposable
         TrySetStateChanged(weapon, "CEconEntity", "m_nFallbackSeed");
         TrySetStateChanged(weapon, "CEconEntity", "m_flFallbackWear");
         TrySetStateChanged(weapon, "CEconEntity", "m_nFallbackStatTrak");
+        // The item view is embedded under the weapon's attribute container.
+        // The fallback paint fields alone do not publish its item identity.
+        var itemOffset = (int)NativeAPI.GetSchemaOffset("CAttributeContainer", "m_Item");
+        MarkEconItemStateChanged(weapon, "CEconEntity", "m_AttributeManager", itemOffset);
     }
 
     private void MarkGlovesStateChanged(CCSPlayerPawn pawn)
@@ -4565,6 +4577,7 @@ public sealed class SkinManager : IDisposable
         "m_bInitialized",
         "m_iItemDefinitionIndex",
         "m_iEntityQuality",
+        "m_iItemID",
         "m_iItemIDHigh",
         "m_iItemIDLow",
         "m_iAccountID",
@@ -4578,11 +4591,16 @@ public sealed class SkinManager : IDisposable
             .Select(f => (f, (int)NativeAPI.GetSchemaOffset("CEconItemView", f)))
             .ToArray());
 
-    private void MarkEconItemStateChanged(CBaseEntity entity, string className, string fieldName)
+    private void MarkEconItemStateChanged(CBaseEntity entity, string className, string fieldName, int itemOffset = 0)
     {
+        if (!NativeAPI.IsSchemaFieldNetworked(className, fieldName))
+        {
+            return;
+        }
+
         foreach (var (_, offset) in NetworkedEconItemFields.Value)
         {
-            TrySetStateChanged(entity, className, fieldName, offset);
+            TrySetStateChanged(entity, className, fieldName, itemOffset + offset);
         }
     }
 
