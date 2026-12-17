@@ -1,5 +1,6 @@
 using CounterStrikeSharp.API;
 using Cs2Menus;
+using Microsoft.Extensions.Logging;
 
 namespace AstraSkins;
 
@@ -13,10 +14,20 @@ internal sealed class PanoramaMenu : IDisposable
         _bridge = bridge;
     }
 
-    public static PanoramaMenu? TryCreate()
+    public static PanoramaMenu? TryCreate(string moduleDirectory, ILogger logger)
     {
-        if (!Cs2MenusBridge.LoadDefault())
+        var binary = Cs2MenusBridge.ResolveBinaryPath(Server.GameDirectory);
+        if (!File.Exists(binary))
         {
+            // CounterStrikeSharp's plugin directory also locates the game
+            // directory when the engine reports a relative game path.
+            var gameDirectory = Path.GetFullPath(Path.Combine(moduleDirectory, "..", "..", "..", ".."));
+            binary = Cs2MenusBridge.ResolveBinaryPath(gameDirectory);
+        }
+
+        if (!Cs2MenusBridge.Load(binary))
+        {
+            logger.LogInformation("cs2menus could not bind to {Binary}.", binary);
             return null;
         }
 
@@ -27,6 +38,7 @@ internal sealed class PanoramaMenu : IDisposable
         }
 
         bridge.Dispose();
+        logger.LogInformation("cs2menus exports were found, but its Metamod interface is inactive.");
         return null;
     }
 

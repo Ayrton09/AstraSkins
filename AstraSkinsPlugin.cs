@@ -198,7 +198,7 @@ public sealed class AstraSkinsPlugin : BasePlugin, IPluginConfig<PluginConfig>
             model => _precachedModels.Count == 0 || _precachedModels.Contains(model),
             ModuleSwitches.From(config),
             config.RandomSkins);
-        _menuManager = new MenuManager(_skinManager, config, Localizer, Logger);
+        _menuManager = new MenuManager(_skinManager, config, Localizer, Logger, ModuleDirectory);
         _ready = true;
 
         Logger.LogInformation(

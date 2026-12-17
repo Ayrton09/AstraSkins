@@ -29,7 +29,7 @@ public sealed class MenuManager : IDisposable
     private const string StickerColor = "#f5c542";
     private const string KeychainColor = "#7fd8c9";
 
-    public MenuManager(SkinManager skinManager, PluginConfig config, IStringLocalizer localizer, ILogger logger)
+    public MenuManager(SkinManager skinManager, PluginConfig config, IStringLocalizer localizer, ILogger logger, string moduleDirectory)
     {
         _skinManager = skinManager;
         _config = config;
@@ -39,13 +39,13 @@ public sealed class MenuManager : IDisposable
         {
             try
             {
-                _panorama = LoadPanorama();
+                _panorama = LoadPanorama(moduleDirectory, logger);
             }
             catch (Exception ex) when (ex is FileNotFoundException or FileLoadException or BadImageFormatException
                                            or TypeLoadException or MissingMethodException or EntryPointNotFoundException
                                            or DllNotFoundException)
             {
-                _logger.LogDebug(ex, "Could not load the cs2menus bridge.");
+                _logger.LogInformation("Could not load the cs2menus bridge: {Reason}", ex.Message);
             }
         }
 
@@ -55,7 +55,7 @@ public sealed class MenuManager : IDisposable
     // Keep the optional bridge out of the caller's JIT compilation so the
     // built-in UI still loads when the shared DLL is absent.
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static PanoramaMenu? LoadPanorama() => PanoramaMenu.TryCreate();
+    private static PanoramaMenu? LoadPanorama(string moduleDirectory, ILogger logger) => PanoramaMenu.TryCreate(moduleDirectory, logger);
 
     public void Dispose()
     {
