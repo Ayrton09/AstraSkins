@@ -45,8 +45,6 @@ public sealed class PlayerMenuState
     public bool PanoramaUnavailable { get; set; }
     public bool ApplyingPanoramaSelection { get; set; }
     public int PanoramaOffset { get; set; }
-    public int PanoramaScrollDirection { get; set; }
-    public DateTime NextPanoramaScrollUtc { get; set; }
     public int Slot { get; init; }
     public MenuView View { get; set; }
     public Stack<MenuSnapshot> BackStack { get; } = new();

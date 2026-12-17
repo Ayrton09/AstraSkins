@@ -241,7 +241,6 @@ public sealed class MenuManager : IDisposable
 
             if (state.UsesPanorama)
             {
-                PollPanoramaScroll(player, state, now);
                 continue;
             }
 
@@ -272,22 +271,6 @@ public sealed class MenuManager : IDisposable
         }
     }
 
-    private void PollPanoramaScroll(CCSPlayerController player, PlayerMenuState state, DateTime now)
-    {
-        var buttons = player.Pawn.Value?.MovementServices is { } movement
-            ? (PlayerButtons)movement.Buttons.ButtonStates[0]
-            : 0;
-        var direction = ((buttons & PlayerButtons.Back) != 0 ? 1 : 0) -
-                        ((buttons & PlayerButtons.Forward) != 0 ? 1 : 0);
-        var changed = direction != state.PanoramaScrollDirection;
-        state.PanoramaScrollDirection = direction;
-        if (direction != 0 && (changed || now >= state.NextPanoramaScrollUtc))
-        {
-            state.NextPanoramaScrollUtc = now.AddMilliseconds(changed ? 300 : 120);
-            ScrollPanorama(player, direction);
-        }
-    }
-
     public void ScrollPanorama(CCSPlayerController player, int direction)
     {
         if (!_states.TryGetValue(player.Slot, out var state) || !state.IsOpen || !state.UsesPanorama)
@@ -295,7 +278,11 @@ public sealed class MenuManager : IDisposable
             return;
         }
 
-        var next = PanoramaMenu.MoveViewport(state.PanoramaOffset, GetOptions(state).Count, direction);
+        SetPanoramaOffset(player, state, PanoramaMenu.MoveViewport(state.PanoramaOffset, GetOptions(state).Count, direction));
+    }
+
+    private void SetPanoramaOffset(CCSPlayerController player, PlayerMenuState state, int next)
+    {
         if (next != state.PanoramaOffset)
         {
             state.PanoramaOffset = next;
@@ -1888,6 +1875,7 @@ public sealed class MenuManager : IDisposable
             state.UsesPanorama = _panorama.Show(state, title, options, _config.Menu.TimeoutSeconds,
                 key => _localizer.ForPlayer(player, key),
                 item => OnPanoramaSelection(state, options, item),
+                next => SetPanoramaOffset(player, state, next),
                 () => CloseSlot(state.Slot));
             if (state.UsesPanorama)
             {

@@ -66,7 +66,6 @@
   "menu.save_failed": "Could not save selection.",
   "menu.move_left": "Move left",
   "menu.move_right": "Move right",
-  "menu.scroll_hint": "Scroll",
   "menu.back": "Back",
   "menu.no_entries": "No entries available",
   "menu.configure_all": "Configure all weapons",

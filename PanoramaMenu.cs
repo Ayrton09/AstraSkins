@@ -12,12 +12,16 @@ internal sealed class PanoramaMenu : IDisposable
     // Studio has twelve visible picture slots, arranged in rows of three.
     private const int VisibleItems = 12;
     private const int ScrollStep = 3;
+    private const int ScrollTrackSegments = 5;
     private readonly Cs2MenusBridge _bridge;
     private readonly Dictionary<int, Cs2Menu> _menus = new();
     private readonly IReadOnlyDictionary<string, string> _images;
 
     public static int MoveViewport(int offset, int count, int direction) =>
         Math.Clamp(offset + direction * ScrollStep, 0, Math.Max(0, count - VisibleItems));
+
+    private static int TrackOffset(int segment, int lastOffset) =>
+        (segment * lastOffset + (ScrollTrackSegments - 1) / 2) / (ScrollTrackSegments - 1);
 
     private PanoramaMenu(Cs2MenusBridge bridge, IReadOnlyDictionary<string, string> images)
     {
@@ -70,7 +74,7 @@ internal sealed class PanoramaMenu : IDisposable
     }
 
     public bool Show(PlayerMenuState state, string title, IReadOnlyList<MenuOption> options, float timeout,
-        Func<string, string> label, Action<int> onSelect, Action onClose)
+        Func<string, string> label, Action<int> onSelect, Action<int> onScroll, Action onClose)
     {
         // cs2menus calls us from inside its menu dispatch. Modify or destroy a
         // menu on the next frame, after dispatch has finished.
@@ -92,7 +96,7 @@ internal sealed class PanoramaMenu : IDisposable
                         state.PanoramaOnLeft = !state.PanoramaOnLeft;
                         source.SetItemText(dockItem, DockLabel());
                         Cs2MenusBridge.SetMirrored(slot, state.PanoramaOnLeft);
-                        HideUnusedHelp(slot);
+                        HideAuxiliaryPanel(slot);
                     }
                     else
                     {
@@ -109,6 +113,11 @@ internal sealed class PanoramaMenu : IDisposable
                 .SetForceType()
                 .SetCloseOnSelect(false)
                 .SetExitButton(true);
+            if (options.Count > VisibleItems)
+            {
+                AddScrollTrack(menu, slot, first, options.Count, onScroll);
+            }
+
             menu.Ended += (source, viewer, _) =>
             {
                 if (viewer == slot && _menus.GetValueOrDefault(slot) == source)
@@ -169,16 +178,8 @@ internal sealed class PanoramaMenu : IDisposable
             Close(slot);
             _menus[slot] = menu;
             Cs2MenusBridge.SetMirrored(slot, state.PanoramaOnLeft);
-            if (options.Count > VisibleItems)
-            {
-                Cs2MenusBridge.AddHint(slot, "W S", label("menu.scroll_hint"));
-            }
-            else
-            {
-                Cs2MenusBridge.HideHint(slot);
-            }
-
-            HideUnusedHelp(slot);
+            Cs2MenusBridge.HideHint(slot);
+            HideAuxiliaryPanel(slot);
             return true;
         }
         finally
@@ -190,16 +191,57 @@ internal sealed class PanoramaMenu : IDisposable
         }
     }
 
-    private static void HideUnusedHelp(int slot)
+    private void AddScrollTrack(Cs2Menu menu, int slot, int first, int count, Action<int> onScroll)
     {
-        // Older Studio layouts hide the help toggle by default. Newer Workshop
-        // copies leave it visible even when this display has no help entries.
+        var lastOffset = count - VisibleItems;
+        var activeSegment = (first * (ScrollTrackSegments - 1) + lastOffset / 2) / lastOffset;
+        menu.AddTab("▲");
+        for (var segment = 0; segment < ScrollTrackSegments; segment++)
+        {
+            menu.AddTab("━━", selected: segment == activeSegment);
+        }
+
+        var downTab = menu.AddTab("▼");
+        menu.TabClicked += (source, viewer, tab) => Server.NextFrame(() =>
+        {
+            if (viewer != slot || _bridge.GetActiveMenu(slot) != source)
+            {
+                return;
+            }
+
+            var next = tab switch
+            {
+                0 => MoveViewport(first, count, -1),
+                var index when index == downTab => MoveViewport(first, count, 1),
+                >= 1 and <= ScrollTrackSegments => TrackOffset(tab - 1, lastOffset),
+                _ => first
+            };
+
+            if (next != first)
+            {
+                onScroll(next);
+            }
+        });
+    }
+
+    private static void HideAuxiliaryPanel(int slot)
+    {
+        // The Workshop Studio uses a separate, mirrored container for its
+        // help controls. Collapse the container as well as the legacy toggle.
         var name = $"cs2menus_studio{slot}";
         var layout = Utilities.FindAllEntitiesByDesignerName<CCSCustomHudLayout>("custom_hud_layout")
             .FirstOrDefault(entity => entity.Entity?.Name == name);
         if (layout is not null)
         {
+            layout.SetHasClass("cs_left", "controls-panel", true);
+            layout.SetHasClass("cs_left", "hidden", true);
             layout.SetHasClass("cs_help", "hidden", true);
+            // CounterStrikeSharp's HUD class setter mutates the vectors. Mark
+            // the vectors dirty so already-connected clients get the changes.
+            Utilities.SetStateChanged(layout, "CCSCustomHudLayout", "m_vecPanelIds");
+            Utilities.SetStateChanged(layout, "CCSCustomHudLayout", "m_vecClassNames");
+            var classesOffset = (int)NativeAPI.GetSchemaOffset("CCSCustomHudLayoutState", "m_vecHasClasses");
+            Utilities.SetStateChanged(layout, "CCSCustomHudLayout", "m_globalLayoutState", classesOffset);
         }
     }
 
