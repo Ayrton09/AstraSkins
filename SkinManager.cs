@@ -398,7 +398,7 @@ public sealed class SkinManager : IDisposable
 
     public bool SetWeaponSkin(CCSPlayerController player, string weaponEntity, string cosmeticId)
     {
-        if (!CanUseWeapons(player) || !Catalog.WeaponSkinsById.TryGetValue(cosmeticId, out var skin) || !CanUse(player, skin))
+        if (!CanUseWeapons(player) || FindWeaponSkin(weaponEntity, cosmeticId) is not { } skin || !CanUse(player, skin))
         {
             return false;
         }
@@ -428,12 +428,15 @@ public sealed class SkinManager : IDisposable
         var profile = GetProfile(player);
         profile.KnifeSkinId = cosmeticId;
         _rolledKnifeSkins.Remove(steamId);
-        QueueStorageWrite($"knife skin {cosmeticId} for {steamId}", () => _storage.SaveKnifeSkin(steamId, cosmeticId));
-        if (knife is not null)
+        if (knife is null)
+        {
+            QueueStorageWrite($"knife skin {cosmeticId} for {steamId}", () => _storage.SaveKnifeSkin(steamId, cosmeticId));
+        }
+        else
         {
             profile.KnifeId = knife.Id;
-            var knifeId = knife.Id;
-            QueueStorageWrite($"knife type {knifeId} for {steamId}", () => _storage.SaveKnifeType(steamId, knifeId));
+            QueueStorageWrite($"knife skin {cosmeticId} and type {knife.Id} for {steamId}", () =>
+                _storage.SaveSelections(steamId, [("knife", KnifeTarget, cosmeticId), ("knife_type", KnifeTarget, knife.Id)]));
         }
 
         ApplyKnifeSelection(player, skin, logFailures: true);
@@ -454,7 +457,6 @@ public sealed class SkinManager : IDisposable
         var carriesRoll = _rolledKnifeSkins.TryGetValue(steamId, out var rolledId) && rolledId == profile.KnifeSkinId;
         profile.KnifeId = knife.Id;
         var selectedKnifeId = knife.Id;
-        QueueStorageWrite($"knife type {selectedKnifeId} for {steamId}", () => _storage.SaveKnifeType(steamId, selectedKnifeId));
         if (carried is not null)
         {
             profile.KnifeSkinId = carried.Id;
@@ -464,16 +466,19 @@ public sealed class SkinManager : IDisposable
             if (carriesRoll)
             {
                 _rolledKnifeSkins[steamId] = carriedId;
+                QueueStorageWrite($"knife type {selectedKnifeId} for {steamId}", () => _storage.SaveKnifeType(steamId, selectedKnifeId));
             }
             else
             {
-                QueueStorageWrite($"knife skin {carriedId} for {steamId}", () => _storage.SaveKnifeSkin(steamId, carriedId));
+                QueueStorageWrite($"knife type {selectedKnifeId} and skin {carriedId} for {steamId}", () =>
+                    _storage.SaveSelections(steamId, [("knife_type", KnifeTarget, selectedKnifeId), ("knife", KnifeTarget, carriedId)]));
             }
 
             ApplyKnifeSelection(player, carried, logFailures: true);
             return true;
         }
 
+        QueueStorageWrite($"knife type {selectedKnifeId} for {steamId}", () => _storage.SaveKnifeType(steamId, selectedKnifeId));
         ApplyKnifeTypeSelection(player, knife, logFailures: true);
         return true;
     }
@@ -1726,12 +1731,21 @@ public sealed class SkinManager : IDisposable
     {
         if (!CanUseWeapons(player) ||
             !profile.WeaponSkins.TryGetValue(weaponEntity, out var cosmeticId) ||
-            !Catalog.WeaponSkinsById.TryGetValue(cosmeticId, out var skin))
+            FindWeaponSkin(weaponEntity, cosmeticId) is not { } skin)
         {
             return null;
         }
 
         return CanUse(player, skin) ? skin : null;
+    }
+
+    private CosmeticEntry? FindWeaponSkin(string weaponEntity, string cosmeticId)
+    {
+        return Catalog.WeaponsByEntity.TryGetValue(weaponEntity, out var weapon) &&
+               Catalog.WeaponSkinsById.TryGetValue(cosmeticId, out var skin) &&
+               weapon.Skins.Contains(skin)
+            ? skin
+            : null;
     }
 
     private CosmeticEntry? ResolveUsableKnifeSkin(CCSPlayerController player, PlayerSkinProfile profile)
@@ -3326,7 +3340,12 @@ public sealed class SkinManager : IDisposable
         try
         {
             var itemDefinitionIndex = agent.ItemDefinitionIndex.GetValueOrDefault();
-            pawn.SetModel(agent.Model);
+            var currentModel = pawn.CBodyComponent?.As<CBodyComponentSkeletonInstance>().SkeletonInstance.ModelState.ModelName;
+            if (!string.Equals(currentModel, agent.Model, StringComparison.OrdinalIgnoreCase))
+            {
+                pawn.SetModel(agent.Model);
+            }
+
             pawn.CharacterDefIndex = itemDefinitionIndex;
             pawn.StrVOPrefix = agent.VoicePrefix ?? string.Empty;
             pawn.HasFemaleVoice = agent.HasFemaleVoice ?? IsFemaleVoicePrefix(agent.VoicePrefix);
@@ -3677,7 +3696,7 @@ public sealed class SkinManager : IDisposable
             oldClip = Math.Max(0, oldWeapon.Clip1);
             oldReserve = oldWeapon.ReserveAmmo.Length > 0 ? Math.Max(0, oldWeapon.ReserveAmmo[0]) : 0;
 
-            ApplyCosmeticToWeapon(player, oldWeapon, skin, isKnife: false, logFailures);
+            ApplyCosmeticToWeapon(player, oldWeapon, skin, isKnife: false, logFailures, weaponEntity);
             var newWeapon = player.GiveNamedItem<CBasePlayerWeapon>(weaponEntity);
             if (newWeapon is null)
             {
@@ -3685,6 +3704,9 @@ public sealed class SkinManager : IDisposable
                 return false;
             }
 
+            // Paint before the initial network snapshot, so the client first
+            // builds the replacement's view model with the full econ item.
+            ApplyCosmeticToWeapon(player, newWeapon, skin, isKnife: false, logFailures, weaponEntity);
             oldWeapon.AddEntityIOEvent("Kill", oldWeapon, null, string.Empty, 0.01f);
 
             Server.NextFrame(() =>
@@ -3697,14 +3719,13 @@ public sealed class SkinManager : IDisposable
                 try
                 {
                     RestoreAmmo(newWeapon, oldClip, oldReserve);
-                    ApplyCosmeticToWeapon(player, newWeapon, skin, isKnife: false, logFailures, weaponEntity);
 
                     // The engine finishes initializing the new weapon after this
                     // frame, refilling the clip and clearing the StatTrak netprop,
                     // so write both again once it has settled.
                     _scheduleDelayed?.Invoke(0.2f, () =>
                     {
-                        if (IsUsablePlayer(player) && newWeapon.IsValid)
+                        if (StillOwnsReplacement(player, newWeapon))
                         {
                             // Only undo an engine refill; a clip that went down
                             // in the meantime was fired and must not be refunded.
@@ -3713,7 +3734,7 @@ public sealed class SkinManager : IDisposable
                                 RestoreAmmo(newWeapon, oldClip, oldReserve);
                             }
 
-                            ApplyCosmeticToWeapon(player, newWeapon, skin, isKnife: false, logFailures: false, weaponEntity);
+                            ApplyMatchingWeapon(player, newWeapon, GetProfile(player), logFailures: false);
                         }
                     });
                     if (wasActive)
@@ -3807,6 +3828,7 @@ public sealed class SkinManager : IDisposable
                 return false;
             }
 
+            Apply(newKnife, logFailures);
             oldKnife.AddEntityIOEvent("Kill", oldKnife, null, string.Empty, 0.01f);
 
             Server.NextFrame(() =>
@@ -3823,18 +3845,16 @@ public sealed class SkinManager : IDisposable
 
                 try
                 {
-                    Apply(newKnife, logFailures);
-
                     // Same settle window as weapons: the StatTrak counter is a
                     // netprop the engine clears while it finishes the entity.
                     _scheduleDelayed?.Invoke(0.2f, () =>
                     {
-                        if (!IsUsablePlayer(player) || !newKnife.IsValid)
+                        if (!StillOwnsReplacement(player, newKnife))
                         {
                             return;
                         }
 
-                        Apply(newKnife, log: false);
+                        ApplyMatchingWeapon(player, newKnife, GetProfile(player), logFailures: false);
                     });
 
                     if (knifeWasActive)
@@ -3864,6 +3884,13 @@ public sealed class SkinManager : IDisposable
             _logger.LogWarning(ex, "Astra Skins failed to refresh knife for player {SteamId}.", player.SteamID);
             return false;
         }
+    }
+
+    private bool StillOwnsReplacement(CCSPlayerController player, CBasePlayerWeapon weapon)
+    {
+        return !_disposed && IsUsablePlayer(player) && weapon.IsValid &&
+               player.PlayerPawn.Value?.WeaponServices is { } services &&
+               services.MyWeapons.Any(handle => handle.Value?.Handle == weapon.Handle);
     }
 
     private bool ApplyKnifeTypeToWeapon(CCSPlayerController player, CBasePlayerWeapon weapon, KnifeDefinition knife, bool logFailures)
@@ -3939,7 +3966,7 @@ public sealed class SkinManager : IDisposable
     {
         foreach (var weapon in profile.WeaponSkins.Keys.ToArray())
         {
-            if (!Catalog.WeaponSkinsById.ContainsKey(profile.WeaponSkins[weapon]))
+            if (FindWeaponSkin(weapon, profile.WeaponSkins[weapon]) is null)
             {
                 profile.WeaponSkins.Remove(weapon);
             }
