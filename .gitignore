@@ -16,6 +16,21 @@ release/
 *.db
 *.db-shm
 *.db-wal
+*.sqlite-*
+*.sqlite3
+*.db-journal
+
+# Keys and secrets
+*.pem
+*.key
+*.pfx
+*.p12
+*.ppk
+id_rsa*
+id_ed25519*
+.env
+.env.*
+!.env.example
 
 # Python generator cache
 __pycache__/
@@ -27,6 +42,8 @@ weapons-1.7.8/
 # IDE/editor files
 .vs/
 .vscode/
+.idea/
+.claude/
 *.user
 *.suo
 
