@@ -354,7 +354,7 @@ Currently packaged:
 | Glove skins | 94 |
 | Agents | 63 |
 | Music kits | 108 |
-| Stickers | 11,907 |
+| Stickers | 11,927 |
 | Charms | 78 |
 
 To regenerate the data after a CS2 update, run the included generator. It pulls the latest `items_game.txt` and translation data automatically:
