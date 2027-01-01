@@ -51,10 +51,11 @@ public sealed class SkinManager : IDisposable
     // !randomskins on: scope and the round last rolled, per player. Memory
     // only, dropped on disconnect but kept across a map change.
     private readonly Dictionary<ulong, (IReadOnlySet<string>? Categories, bool Everything, int Round)> _roundRandom = new();
-    // The knife finish a memory-only roll put on each player. Changing knife
-    // type carries a finish over; this one must stay memory-only too, even
-    // after !randomskins on is switched to other categories.
-    private readonly Dictionary<ulong, string> _rolledKnifeSkins = new();
+    // Players whose knife came from a memory-only roll. Changing knife type
+    // from there stays memory-only too, even after !randomskins on is switched
+    // to other categories: saving the new type next to the saved finish of
+    // another knife would leave the player a stock one after !randomskins off.
+    private readonly HashSet<ulong> _rolledKnives = new();
     private int _round;
     private readonly object _storageQueueLock = new();
     private Task _storageQueue = Task.CompletedTask;
@@ -185,7 +186,7 @@ public sealed class SkinManager : IDisposable
         _profiles.Clear();
         _profileEpochs.Clear();
         _appliedMusicKits.Clear();
-        _rolledKnifeSkins.Clear();
+        _rolledKnives.Clear();
         _profileRetryAfterUtc.Clear();
 
         Task pendingStorageWork;
@@ -251,7 +252,7 @@ public sealed class SkinManager : IDisposable
         _regiveAfterLoad.Remove(steamId64);
         _activeSteamIds.Remove(steamId64);
         _appliedMusicKits.Remove(steamId64);
-        _rolledKnifeSkins.Remove(steamId64);
+        _rolledKnives.Remove(steamId64);
         _profileRetryAfterUtc.Remove(steamId64);
         if (!keepRoundRandom)
         {
@@ -331,10 +332,16 @@ public sealed class SkinManager : IDisposable
             return;
         }
 
-        if (!_profiles.TryGetValue(steamId, out var profile))
+        // A cached profile can be a placeholder left by a failed read, so this
+        // asks for the loaded mark: it is what retries the read.
+        if (!_loadedProfiles.Contains(steamId))
         {
             _activeSteamIds.Add(steamId);
             LoadProfileInBackground(steamId, applyAfterLoad: true, logFailures);
+        }
+
+        if (!_profiles.TryGetValue(steamId, out var profile))
+        {
             return;
         }
 
@@ -427,7 +434,7 @@ public sealed class SkinManager : IDisposable
         var steamId = GetSteamId64(player);
         var profile = GetProfile(player);
         profile.KnifeSkinId = cosmeticId;
-        _rolledKnifeSkins.Remove(steamId);
+        _rolledKnives.Remove(steamId);
         QueueStorageWrite($"knife skin {cosmeticId} for {steamId}", () => _storage.SaveKnifeSkin(steamId, cosmeticId));
         if (knife is not null)
         {
@@ -451,21 +458,21 @@ public sealed class SkinManager : IDisposable
         var steamId = GetSteamId64(player);
         var profile = GetProfile(player);
         var carried = FindSameFinishOnKnife(player, profile, knife);
-        var carriesRoll = _rolledKnifeSkins.TryGetValue(steamId, out var rolledId) && rolledId == profile.KnifeSkinId;
+        // On a knife from a memory-only roll (!randomskins on) neither the new
+        // type nor the finish it carries is saved as the player's own.
+        var save = !_rolledKnives.Contains(steamId);
         profile.KnifeId = knife.Id;
-        var selectedKnifeId = knife.Id;
-        QueueStorageWrite($"knife type {selectedKnifeId} for {steamId}", () => _storage.SaveKnifeType(steamId, selectedKnifeId));
+        if (save)
+        {
+            var selectedKnifeId = knife.Id;
+            QueueStorageWrite($"knife type {selectedKnifeId} for {steamId}", () => _storage.SaveKnifeType(steamId, selectedKnifeId));
+        }
+
         if (carried is not null)
         {
             profile.KnifeSkinId = carried.Id;
             var carriedId = carried.Id;
-            // A finish from a memory-only roll (!randomskins on) is carried in
-            // memory but not saved as the player's own.
-            if (carriesRoll)
-            {
-                _rolledKnifeSkins[steamId] = carriedId;
-            }
-            else
+            if (save)
             {
                 QueueStorageWrite($"knife skin {carriedId} for {steamId}", () => _storage.SaveKnifeSkin(steamId, carriedId));
             }
@@ -589,6 +596,7 @@ public sealed class SkinManager : IDisposable
 
         profile.KnifeId = null;
         profile.KnifeSkinId = null;
+        _rolledKnives.Remove(steamId);
         ReapplyTarget(player, profile, KnifeTarget, clearWhenBare: true);
         return true;
     }
@@ -702,10 +710,13 @@ public sealed class SkinManager : IDisposable
     }
 
     // Removing never needs the flag: a player who lost it can still clean up.
+    // It waits for the profile to load, like the Default rows.
     public bool ClearSticker(CCSPlayerController player, string weaponEntity, int slot)
     {
+        var steamId = GetSteamId64(player);
         var profile = GetProfile(player);
-        if (!profile.Stickers.TryGetValue(weaponEntity, out var slots) || !slots.Remove(slot))
+        if (!_loadedProfiles.Contains(steamId) ||
+            !profile.Stickers.TryGetValue(weaponEntity, out var slots) || !slots.Remove(slot))
         {
             return false;
         }
@@ -715,7 +726,6 @@ public sealed class SkinManager : IDisposable
             profile.Stickers.Remove(weaponEntity);
         }
 
-        var steamId = GetSteamId64(player);
         var target = StickerTarget(weaponEntity, slot);
         QueueStorageWrite($"sticker reset ({target}) for {steamId}", () => _storage.ClearCustomization(steamId, "sticker", target));
         BumpStickerWear(steamId, profile, weaponEntity);
@@ -743,13 +753,13 @@ public sealed class SkinManager : IDisposable
 
     public bool ClearKeychain(CCSPlayerController player, string weaponEntity)
     {
+        var steamId = GetSteamId64(player);
         var profile = GetProfile(player);
-        if (!profile.Keychains.Remove(weaponEntity))
+        if (!_loadedProfiles.Contains(steamId) || !profile.Keychains.Remove(weaponEntity))
         {
             return false;
         }
 
-        var steamId = GetSteamId64(player);
         QueueStorageWrite($"keychain reset ({weaponEntity}) for {steamId}", () => _storage.ClearCustomization(steamId, "keychain", weaponEntity));
         ReapplyTarget(player, profile, weaponEntity, clearWhenBare: true, takeOver: true);
         return true;
@@ -963,6 +973,7 @@ public sealed class SkinManager : IDisposable
         _profiles.Remove(steamId);
         _loadedProfiles.Remove(steamId);
         _applyAfterLoadRequests.Remove(steamId);
+        _rolledKnives.Remove(steamId);
         ClearPlayerCosmetics(player, logFailures: true, stockPaintedWeapons);
         ApplyMusicKitState(player, 0, 0, logFailures: true);
     }
@@ -1171,13 +1182,13 @@ public sealed class SkinManager : IDisposable
             var knifeSkin = Pick(RandomPool(knife.Skins.Where(s => CanUse(player, s)), s => s.DisplayName, s => s.Rarity));
             profile.KnifeId = knife.Id;
             profile.KnifeSkinId = knifeSkin?.Id;
-            if (!persist && knifeSkin is not null)
+            if (persist)
             {
-                _rolledKnifeSkins[steamId] = knifeSkin.Id;
+                _rolledKnives.Remove(steamId);
             }
             else
             {
-                _rolledKnifeSkins.Remove(steamId);
+                _rolledKnives.Add(steamId);
             }
 
             rows.Add(("knife_type", KnifeTarget, knife.Id));
@@ -1343,7 +1354,7 @@ public sealed class SkinManager : IDisposable
 
         _profiles.Remove(steamId);
         _loadedProfiles.Remove(steamId);
-        _rolledKnifeSkins.Remove(steamId);
+        _rolledKnives.Remove(steamId);
         _applyAfterLoadRequests.Remove(steamId);
         _regiveAfterLoad.Add(steamId);
         ApplyToPlayerWhenProfileReady(player);
@@ -1497,6 +1508,7 @@ public sealed class SkinManager : IDisposable
             case "knife":
                 profile.KnifeId = null;
                 profile.KnifeSkinId = null;
+                _rolledKnives.Remove(steamId);
                 profile.Customizations.Remove(KnifeTarget);
                 ClearWeaponCosmetics(player, includeKnives: true, onlyKnives: true, logFailures: true);
                 break;
@@ -3807,6 +3819,11 @@ public sealed class SkinManager : IDisposable
                 return false;
             }
 
+            // Painted in the same tick it is created, before the client gets
+            // its first snapshot: a knife that arrives stock and is painted a
+            // frame later can stay without its finish in first person until
+            // the next round (seen after !randomskins off).
+            Apply(newKnife, logFailures);
             oldKnife.AddEntityIOEvent("Kill", oldKnife, null, string.Empty, 0.01f);
 
             Server.NextFrame(() =>
@@ -3823,8 +3840,6 @@ public sealed class SkinManager : IDisposable
 
                 try
                 {
-                    Apply(newKnife, logFailures);
-
                     // Same settle window as weapons: the StatTrak counter is a
                     // netprop the engine clears while it finishes the entity.
                     _scheduleDelayed?.Invoke(0.2f, () =>
