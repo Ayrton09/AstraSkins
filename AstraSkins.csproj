@@ -14,7 +14,7 @@
     <!-- Pinned to the patched SQLitePCLRaw line; Microsoft.Data.Sqlite 10.x still pulls 2.1.x (GHSA-2m69-gcr7-jv3q). -->
     <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="3.0.5" />
     <!-- 2.6.1 or newer: earlier versions can send the password before verifying the server certificate (GHSA-473q-m89c-ghf8). -->
-    <PackageReference Include="MySqlConnector" Version="3.0.0" />
+    <PackageReference Include="MySqlConnector" Version="3.1.1" />
   </ItemGroup>
 
   <ItemGroup>
